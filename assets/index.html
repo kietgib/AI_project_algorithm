@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Trần Gia Kiệt - 24110103 | Mô phỏng tìm kiếm BFS & DFS</title>
+  <title>Trần Gia Kiệt - 24110103 | Mô phỏng tìm kiếm BFS, DFS, UCS & DLS</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,12 +16,12 @@
           TRẦN GIA KIỆT 
           <span class="student-badge">MSSV: 24110103</span>
         </h1>
-        <p class="app-subtitle" id="appSubtitle">Mô phỏng thuật toán tìm kiếm BFS, DFS & UCS</p>
+        <p class="app-subtitle" id="appSubtitle">Mô phỏng thuật toán tìm kiếm BFS, DFS, UCS & DLS</p>
       </div>
 
       <div class="header-actions">
         <button class="btn" onclick="openModal('compareModal')">
-          So sánh BFS, DFS & UCS
+          So sánh BFS, DFS, UCS & DLS
         </button>
         <button class="btn" onclick="openModal('codeModal')">
            9 Hàm Python (Colab)
@@ -44,14 +44,22 @@
         </select>
       </div>
 
-      <!-- 2. Combo Box Chọn Thuật toán (BFS, DFS, UCS) -->
+      <!-- 2. Combo Box Chọn Thuật toán (BFS, DFS, UCS, DLS) -->
       <div class="control-item">
         <span class="control-label">Thuật toán:</span>
         <select id="algoSelect" onchange="onAlgorithmChange(this.value)">
           <option value="BFS" selected>BFS (Hàng đợi FIFO)</option>
           <option value="DFS">DFS (Ngăn xếp LIFO)</option>
           <option value="UCS">UCS (Chi phí tối ưu - Min-Heap)</option>
+          <option value="DLS">DLS (Giới hạn độ sâu)</option>
         </select>
+      </div>
+
+      <div class="control-item" id="dlsLimitBox" style="display: none; align-items: center; gap: 0.35rem;">
+        <span class="control-label">Limit:</span>
+        <input type="number" id="dlsLimitInput" min="0" max="50" value="2"
+               onchange="onDlsLimitChange(this.value)"
+               style="width: 58px; padding: 4px 6px; font-weight: 700; text-align: center;">
       </div>
 
       <!-- 3. Combo Box Chọn Trạng thái mẫu (Presets) -->
@@ -194,7 +202,7 @@
 
       <div class="table-container">
         <table>
-          <thead>
+          <thead id="traceTableHead">
             <tr>
               <th style="width: 60px;">Step</th>
               <th>Node đang xét (State)</th>
@@ -217,7 +225,7 @@
   <div class="modal-backdrop" id="compareModal">
     <div class="modal-box">
       <div class="modal-head">
-        <h3 style="font-size: 1rem; font-weight: 700; color: var(--primary);">So sánh BFS, DFS và UCS</h3>
+        <h3 style="font-size: 1rem; font-weight: 700; color: var(--primary);">So sánh BFS, DFS, UCS và DLS</h3>
         <button class="btn" onclick="closeModal('compareModal')" style="padding: 0.2rem 0.5rem;">✕</button>
       </div>
       <div class="modal-content">
@@ -228,6 +236,7 @@
               <th>BFS (Breadth-First)</th>
               <th>DFS (Depth-First)</th>
               <th>UCS (Uniform-Cost)</th>
+              <th>DLS (Depth-Limited)</th>
             </tr>
           </thead>
           <tbody>
@@ -236,24 +245,28 @@
               <td>Hàng đợi FIFO (Queue)</td>
               <td>Ngăn xếp LIFO (Stack)</td>
               <td>Hàng đợi ưu tiên (Min-Heap theo g)</td>
+              <td>Đệ quy giới hạn độ sâu L</td>
             </tr>
             <tr>
               <td><strong>Tính tối ưu</strong></td>
               <td><span style="color:#059669; font-weight:bold;">Tối ưu</span> (ít bước nhất)</td>
               <td><span style="color:#dc2626; font-weight:bold;">Không tối ưu</span> (dễ vòng vèo)</td>
               <td><span style="color:#059669; font-weight:bold;">Tối ưu chi phí</span> (tổng g nhỏ nhất)</td>
+              <td><span style="color:#d97706; font-weight:bold;">Không tối ưu</span> (cắt tại L)</td>
             </tr>
             <tr>
               <td><strong>Cơ chế mở rộng</strong></td>
               <td>Theo từng tầng độ sâu</td>
               <td>Đi sâu theo một nhánh</td>
               <td>Node có g(n) thấp nhất trước</td>
+              <td>Đi sâu tối đa tới độ sâu L</td>
             </tr>
             <tr>
-              <td><strong>Chi phí bước (c)</strong></td>
+              <td><strong>Chi phí / Đặc biệt</strong></td>
               <td>Mặc định c = 1</td>
               <td>Mặc định c = 1</td>
               <td>Hỗ trợ chi phí bước tùy ý (c >= 0)</td>
+              <td>Trả về Solution, CUTOFF hoặc FAILURE</td>
             </tr>
           </tbody>
         </table>

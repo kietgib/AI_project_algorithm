@@ -76,7 +76,7 @@ const PROBLEMS = {
     defaultState: [1, 2, 3, 4, 0, 6, 7, 5, 8],
     goalState: [1, 2, 3, 4, 5, 6, 7, 8, 0],
     presets: [
-      { id: 'default', name: '★ Đề bài BFS/DFS/DLS: (1, 2, 3, 4, 0, 6, 7, 5, 8)', state: [1, 2, 3, 4, 0, 6, 7, 5, 8] },
+      { id: 'default', name: '★ Đề bài BFS/DFS/DLS/IDS: (1, 2, 3, 4, 0, 6, 7, 5, 8)', state: [1, 2, 3, 4, 0, 6, 7, 5, 8] },
       { id: 'ucs_notebook', name: '★ Đề bài UCS: (1, 3, 6, 5, 0, 2, 4, 7, 8)', state: [1, 3, 6, 5, 0, 2, 4, 7, 8] }
     ],
     formatState: (state) => `(${state.join(', ')})`,
@@ -94,7 +94,7 @@ const PROBLEMS = {
       const row = Math.floor(zeroIdx / 3);
       const col = zeroIdx % 3;
 
-      const actions = (algo === 'UCS' || algo === 'DLS') ? [
+      const actions = (algo === 'UCS' || algo === 'DLS' || algo === 'IDS') ? [
         { dr: -1, dc: 0, name: 'UP', cost: 1 },
         { dr: 1, dc: 0, name: 'DOWN', cost: 1 },
         { dr: 0, dc: -1, name: 'LEFT', cost: 2 },
@@ -168,7 +168,7 @@ const PROBLEMS = {
       const [pos, roomA, roomB] = node.state;
       const actions = [];
 
-      const suckCost = (algo === 'UCS' || algo === 'DLS') ? 2 : 1;
+      const suckCost = (algo === 'UCS' || algo === 'DLS' || algo === 'IDS') ? 2 : 1;
       const moveCost = 1;
 
       if (pos === 'A') {
@@ -236,6 +236,7 @@ let currentProblemId = '8puzzle';
 let currentAlgorithm = 'BFS';
 let currentState = [...PROBLEMS['8puzzle'].defaultState];
 let dlsLimit = 2;
+let foundDepthLimit = null;
 let searchStatus = 'FOUND';
 
 let traceSteps = [];          
@@ -268,8 +269,7 @@ function buildSolutionPath(finalNode) {
   return path;
 }
 
-function DLS(startState, problem, limit) {
-  const MAX_SPACE_SAFETY = 200000;
+function DLS(startState, problem, limit, maxSteps = 200000) {
   const steps = [];
   const initialNode = new SearchNode([...startState], null, 0, 'START', 0);
   const pathStates = new Set([problem.stateToKey(startState)]);
@@ -285,7 +285,7 @@ function DLS(startState, problem, limit) {
   }
 
   function recursiveDLS(node, remLimit) {
-    if (steps.length >= MAX_SPACE_SAFETY) {
+    if (steps.length >= maxSteps) {
       return 'CUTOFF';
     }
 
@@ -412,9 +412,70 @@ function DLS(startState, problem, limit) {
   };
 }
 
+function IDS(startState, problem, maxDepth = 30) {
+  const MAX_SPACE_SAFETY = 200000;
+  const allSteps = [];
+
+  for (let limit = 0; limit <= maxDepth; limit++) {
+    const budget = MAX_SPACE_SAFETY - allSteps.length;
+    if (budget <= 0) {
+      return {
+        steps: allSteps,
+        solutionPath: null,
+        finalNode: null,
+        totalExplored: 0,
+        status: 'CUTOFF',
+        foundLimit: limit - 1
+      };
+    }
+
+    const res = DLS(startState, problem, limit, budget);
+    const offset = allSteps.length;
+    for (const s of res.steps) {
+      s.step = offset + s.step;
+      s.iterLimit = limit;
+      allSteps.push(s);
+    }
+
+    if (res.status === 'FOUND') {
+      return {
+        steps: allSteps,
+        solutionPath: res.solutionPath,
+        finalNode: res.finalNode,
+        totalExplored: res.totalExplored,
+        status: 'FOUND',
+        foundLimit: limit
+      };
+    }
+
+    if (res.status === 'FAILURE') {
+      return {
+        steps: allSteps,
+        solutionPath: null,
+        finalNode: null,
+        totalExplored: res.totalExplored,
+        status: 'FAILURE',
+        foundLimit: limit
+      };
+    }
+  }
+
+  return {
+    steps: allSteps,
+    solutionPath: null,
+    finalNode: null,
+    totalExplored: 0,
+    status: 'CUTOFF',
+    foundLimit: maxDepth
+  };
+}
+
 function runSearch(algo, startState, problem, limit = dlsLimit) {
   if (algo === 'DLS') {
     return DLS(startState, problem, limit);
+  }
+  if (algo === 'IDS') {
+    return IDS(startState, problem, 30);
   }
 
   const MAX_SPACE_SAFETY = 200000;
@@ -563,6 +624,7 @@ function runSearch(algo, startState, problem, limit = dlsLimit) {
 
 if (typeof window !== 'undefined') {
   window.DLS = DLS;
+  window.IDS = IDS;
   window.runSearch = runSearch;
 }
 
@@ -614,7 +676,7 @@ function renderFrontierList(frontierSnapshot, totalCount, algo, problem) {
   frontierSnapshot.forEach((item, idx) => {
     const row = document.createElement('div');
     const isNext = (algo === 'BFS' && idx === 0) ||
-                   ((algo === 'DFS' || algo === 'DLS') && idx === frontierSnapshot.length - 1) ||
+                   ((algo === 'DFS' || algo === 'DLS' || algo === 'IDS') && idx === frontierSnapshot.length - 1) ||
                    (algo === 'UCS' && idx === 0);
     row.className = `list-item ${isNext ? 'highlight-next' : ''}`;
 
@@ -658,7 +720,8 @@ function renderEndpoint(solPath, isGoalCurrent, currentStep, problem) {
     statusEl.style.background = '';
     statusEl.style.color = '';
     statusEl.style.borderColor = '';
-    statusEl.innerHTML = `<span>✓ ĐÃ TÌM THẤY ĐÍCH (TRUE)!</span> <span>Step ${currentStep}</span>`;
+    const limitSuffix = (currentAlgorithm === 'IDS' && foundDepthLimit !== null) ? ` (Limit=${foundDepthLimit})` : '';
+    statusEl.innerHTML = `<span>✓ ĐÃ TÌM THẤY ĐÍCH (TRUE)!</span> <span>Step ${currentStep}${limitSuffix}</span>`;
   } else if (!solPath && currentStepIndex === traceSteps.length - 1 && traceSteps.length > 0) {
     if (searchStatus === 'CUTOFF') {
       statusEl.className = 'endpoint-status';
@@ -730,18 +793,31 @@ function renderTraceTable(steps, problem) {
   const thead = document.getElementById('traceTableHead');
   const tbody = document.getElementById('traceTableBody');
   const isDLS = (currentAlgorithm === 'DLS');
+  const isIDS = (currentAlgorithm === 'IDS');
+  const isRecursive = isDLS || isIDS;
 
   if (thead) {
-    thead.innerHTML = isDLS
-      ? `<tr>
+    if (isIDS) {
+      thead.innerHTML = `<tr>
+          <th style="width: 60px;">Step</th>
+          <th style="width: 70px;">Limit</th>
+          <th>State</th>
+          <th style="width: 75px;">Depth</th>
+          <th style="width: 95px;">Action</th>
+          <th>Next State</th>
+          <th style="width: 170px;">Results</th>
+        </tr>`;
+    } else if (isDLS) {
+      thead.innerHTML = `<tr>
           <th style="width: 60px;">Step</th>
           <th>State</th>
           <th style="width: 75px;">Depth</th>
           <th style="width: 95px;">Action</th>
           <th>Next State</th>
           <th style="width: 170px;">Results</th>
-        </tr>`
-      : `<tr>
+        </tr>`;
+    } else {
+      thead.innerHTML = `<tr>
           <th style="width: 60px;">Step</th>
           <th>Node đang xét (State)</th>
           <th style="width: 100px;">Hành động</th>
@@ -750,6 +826,7 @@ function renderTraceTable(steps, problem) {
           <th style="width: 100px;">Explored</th>
           <th style="width: 120px;">Kiểm tra Đích</th>
         </tr>`;
+    }
   }
 
   tbody.innerHTML = '';
@@ -765,7 +842,7 @@ function renderTraceTable(steps, problem) {
     tr.id = `trace-step-${idx}`;
     if (s.isGoal) tr.classList.add('goal-row');
 
-    if (isDLS) {
+    if (isRecursive) {
       let resultHtml = '<span style="color: #2563eb; font-weight: 700;">Recursive</span>';
       if (s.resultType === 'CUTOFF' || s.isCutoff) {
         resultHtml = '<span style="color: #d97706; font-weight: 700;">Cutoff</span>';
@@ -781,9 +858,11 @@ function renderTraceTable(steps, problem) {
       const nextStateHtml = s.nextState
         ? `<span style="color: var(--text-main); font-weight: 600;">${problem.formatState(s.nextState)}</span>`
         : '<span style="color: #94a3b8;">—</span>';
+      const limitCell = isIDS ? `<td><span class="list-action-tag">L=${s.iterLimit}</span></td>` : '';
 
       tr.innerHTML = `
         <td><strong>${s.step}</strong></td>
+        ${limitCell}
         <td style="color: var(--primary); font-weight: 600;">${problem.formatState(s.node.state)}</td>
         <td><strong>${s.depth}</strong></td>
         <td>${actionHtml}</td>
@@ -850,6 +929,7 @@ function initializeSearch() {
   const searchResult = runSearch(currentAlgorithm, currentState, problem, dlsLimit);
   traceSteps = searchResult.steps;
   solutionPath = searchResult.solutionPath;
+  foundDepthLimit = (searchResult.foundLimit !== undefined) ? searchResult.foundLimit : null;
   searchStatus = searchResult.status || (solutionPath ? 'FOUND' : 'FAILURE');
 
   renderTraceTable(traceSteps, problem);
@@ -891,6 +971,8 @@ function onAlgorithmChange(algoName) {
     badge.textContent = 'Priority Queue (Min-Heap g)';
   } else if (algoName === 'DLS') {
     badge.textContent = `Depth-Limited (L=${dlsLimit})`;
+  } else if (algoName === 'IDS') {
+    badge.textContent = 'Iterative Deepening (L=0..n)';
   }
   initializeSearch();
 }
@@ -1150,7 +1232,16 @@ function closeModal(id) {
 function copyTableData() {
   const problem = getCurrentProblem();
   let md = '';
-  if (currentAlgorithm === 'DLS') {
+  if (currentAlgorithm === 'IDS') {
+    md = `| Step | Limit | State | Depth | Action | Next State | Results |\n|---|---|---|---|---|---|---|\n`;
+    traceSteps.forEach((s) => {
+      const nextStr = s.nextState ? problem.formatState(s.nextState) : '-';
+      const resStr = s.resultType === 'SUCCESS' ? 'Success'
+        : (s.resultType === 'CUTOFF' ? 'Cutoff'
+        : (s.resultType === 'FAILURE' ? 'Failure' : 'Recursive'));
+      md += `| ${s.step} | L=${s.iterLimit} | ${problem.formatState(s.node.state)} | ${s.depth} | ${s.action} | ${nextStr} | ${resStr} |\n`;
+    });
+  } else if (currentAlgorithm === 'DLS') {
     md = `| Step | State | Depth | Action | Next State | Results |\n|---|---|---|---|---|---|\n`;
     traceSteps.forEach((s) => {
       const nextStr = s.nextState ? problem.formatState(s.nextState) : '-';
@@ -1172,7 +1263,7 @@ function copyTableData() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, runSearch, countInversions, parseStateInput, parseVacuumInput };
+  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, runSearch, countInversions, parseStateInput, parseVacuumInput };
 }
 
 if (typeof window !== 'undefined') {

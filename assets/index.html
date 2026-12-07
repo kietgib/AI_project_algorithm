@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Trần Gia Kiệt - 24110103 | Mô phỏng tìm kiếm BFS, DFS, UCS, DLS, IDS & GBFS</title>
+  <title>Trần Gia Kiệt - 24110103 | Mô phỏng tìm kiếm BFS, DFS, UCS, DLS, IDS, GBFS & A*</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,7 +16,7 @@
           TRẦN GIA KIỆT 
           <span class="student-badge">MSSV: 24110103</span>
         </h1>
-        <p class="app-subtitle" id="appSubtitle">Mô phỏng thuật toán tìm kiếm BFS, DFS, UCS, DLS, IDS & GBFS</p>
+        <p class="app-subtitle" id="appSubtitle">Mô phỏng thuật toán tìm kiếm BFS, DFS, UCS, DLS, IDS, GBFS & A*</p>
       </div>
 
       <div class="header-actions">
@@ -44,7 +44,7 @@
         </select>
       </div>
 
-      <!-- 2. Combo Box Chọn Thuật toán (BFS, DFS, UCS, DLS, IDS, GBFS) -->
+      <!-- 2. Combo Box Chọn Thuật toán (BFS, DFS, UCS, DLS, IDS, GBFS, A*) -->
       <div class="control-item">
         <span class="control-label">Thuật toán:</span>
         <select id="algoSelect" onchange="onAlgorithmChange(this.value)">
@@ -54,6 +54,7 @@
           <option value="DLS">DLS (Giới hạn độ sâu)</option>
           <option value="IDS">IDS (Tìm kiếm sâu dần)</option>
           <option value="GBFS">GBFS (Greedy Best-First Search)</option>
+          <option value="ASTAR">A* (A-Star: f = g + h)</option>
         </select>
       </div>
 
@@ -140,6 +141,10 @@
             <div class="info-row" id="nodeHeuristicRow" style="display: none;">
               <span class="info-label">Heuristic h(n):</span>
               <span class="info-val" id="nodeHeuristicText">0</span>
+            </div>
+            <div class="info-row" id="nodeFRow" style="display: none;">
+              <span class="info-label">Tổng f(n) = g + h:</span>
+              <span class="info-val" id="nodeFText">0</span>
             </div>
             <div class="info-row">
               <span class="info-label">Depth:</span>
@@ -231,7 +236,7 @@
   <div class="modal-backdrop" id="compareModal">
     <div class="modal-box">
       <div class="modal-head">
-        <h3 style="font-size: 1rem; font-weight: 700; color: var(--primary);">So sánh BFS, DFS, UCS, DLS, IDS và GBFS</h3>
+        <h3 style="font-size: 1rem; font-weight: 700; color: var(--primary);">So sánh BFS, DFS, UCS, DLS, IDS, GBFS và A*</h3>
         <button class="btn" onclick="closeModal('compareModal')" style="padding: 0.2rem 0.5rem;">✕</button>
       </div>
       <div class="modal-content">
@@ -245,6 +250,7 @@
               <th>DLS</th>
               <th>IDS</th>
               <th>GBFS</th>
+              <th>A*</th>
             </tr>
           </thead>
           <tbody>
@@ -252,37 +258,41 @@
               <td><strong>Cấu trúc Frontier</strong></td>
               <td>Hàng đợi FIFO</td>
               <td>Ngăn xếp LIFO</td>
-              <td>Min-Heap theo g(n)</td>
-              <td>Đệ quy giới hạn L</td>
-              <td>Lặp DLS L = 0, 1...</td>
-              <td>Min-Heap theo h(n)</td>
+              <td>Min-Heap g(n)</td>
+              <td>Đệ quy limit L</td>
+              <td>Lặp DLS L=0..</td>
+              <td>Min-Heap h(n)</td>
+              <td>Min-Heap f=g+h</td>
             </tr>
             <tr>
               <td><strong>Tính tối ưu</strong></td>
-              <td><span style="color:#059669; font-weight:bold;">Tối ưu</span> (ít bước)</td>
+              <td><span style="color:#059669; font-weight:bold;">Tối ưu bước</span></td>
               <td><span style="color:#dc2626; font-weight:bold;">Không tối ưu</span></td>
               <td><span style="color:#059669; font-weight:bold;">Tối ưu chi phí</span></td>
               <td><span style="color:#d97706; font-weight:bold;">Không tối ưu</span></td>
-              <td><span style="color:#059669; font-weight:bold;">Tối ưu</span> (ít bước)</td>
+              <td><span style="color:#059669; font-weight:bold;">Tối ưu bước</span></td>
               <td><span style="color:#dc2626; font-weight:bold;">Không tối ưu</span></td>
+              <td><span style="color:#059669; font-weight:bold;">Tối ưu chi phí</span></td>
             </tr>
             <tr>
               <td><strong>Cơ chế mở rộng</strong></td>
               <td>Theo từng tầng</td>
-              <td>Đi sâu theo nhánh</td>
-              <td>g(n) thấp nhất trước</td>
+              <td>Đi sâu nhánh</td>
+              <td>g(n) nhỏ nhất</td>
               <td>Tối đa độ sâu L</td>
-              <td>Tăng dần L đến đích</td>
-              <td>h(n) thấp nhất trước</td>
+              <td>Tăng dần L</td>
+              <td>h(n) nhỏ nhất</td>
+              <td>f=g+h nhỏ nhất</td>
             </tr>
             <tr>
               <td><strong>Chi phí / Đặc biệt</strong></td>
               <td>c = 1</td>
               <td>c = 1</td>
-              <td>Chi phí bước c >= 0</td>
-              <td>CUTOFF / FAILURE</td>
-              <td>Tiết kiệm bộ nhớ</td>
-              <td>Heuristic (Manhattan / số phòng bẩn)</td>
+              <td>c >= 0</td>
+              <td>CUTOFF/FAILURE</td>
+              <td>Tiết kiệm RAM</td>
+              <td>Chỉ xét h(n)</td>
+              <td>Kết hợp g(n) & h(n)</td>
             </tr>
           </tbody>
         </table>

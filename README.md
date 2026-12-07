@@ -1,4 +1,4 @@
-# MÔ PHỎNG THUẬT TOÁN TÌM KIẾM BFS, DFS, UCS, DLS, IDS & GBFS (8-PUZZLE & VACUUM CLEANER)
+# MÔ PHỎNG THUẬT TOÁN TÌM KIẾM BFS, DFS, UCS, DLS, IDS, GBFS & A* (8-PUZZLE & VACUUM CLEANER)
 **Họ và tên:** Trần Gia Kiệt  
 **MSSV:** 24110103  
 **Học phần:** Trí tuệ nhân tạo (AI)
@@ -16,10 +16,11 @@ AI_project_algorithm/
 │   ├── demo_ucs.py               # Thuật toán UCS cho 8-Puzzle & Vacuum (BTTL_UCS)
 │   ├── demo_dls.py               # Thuật toán DLS cho 8-Puzzle & Vacuum (BTTL_DLS)
 │   ├── demo_ids.py               # Thuật toán IDS cho 8-Puzzle & Vacuum (BTVN_IDS)
-│   └── demo_gbfs.py              # Thuật toán Greedy Best-First Search (BTTL_Greedy_best_first_search)
+│   ├── demo_gbfs.py              # Thuật toán Greedy Best-First Search (BTTL_Greedy_best_first_search)
+│   └── demo_astar.py             # Thuật toán A* Search cho 8-Puzzle & Vacuum (BTTL_A)
 └── assets/
-    ├── index.html           # Giao diện chọn combo box bài toán & thuật toán (BFS, DFS, UCS, DLS, IDS, GBFS)
+    ├── index.html           # Giao diện chọn combo box bài toán & 7 thuật toán
     ├── style.css            # Toàn bộ CSS phong cách trắng sáng tối giản
-    └── app.js               # Backend đa bài toán (8-Puzzle & Vacuum) + BFS/DFS/UCS/DLS/IDS/GBFS
+    └── app.js               # Backend đa bài toán (8-Puzzle & Vacuum) + BFS/DFS/UCS/DLS/IDS/GBFS/A*
 ```
 

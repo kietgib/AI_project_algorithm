@@ -189,8 +189,15 @@ const PROBLEMS = {
       const [pos, roomA, roomB] = node.state;
       const actions = [];
 
-      const suckCost = (algo === 'UCS' || algo === 'DLS' || algo === 'IDS') ? 2 : 1;
-      const moveCost = 1;
+      let suckCost = 1;
+      let moveCost = 1;
+      if (algo === 'UCS' || algo === 'DLS' || algo === 'IDS') {
+        suckCost = 2;
+        moveCost = 1;
+      } else if (algo === 'ASTAR') {
+        suckCost = 1;
+        moveCost = 2;
+      }
 
       if (pos === 'A') {
         if (roomA === 'D') actions.push({ name: 'SUCK', cost: suckCost });
@@ -579,6 +586,104 @@ function GBFS(startState, problem) {
   };
 }
 
+function ASTAR(startState, problem) {
+  const MAX_SPACE_SAFETY = 200000;
+  const steps = [];
+  const initialNode = new SearchNode([...startState], null, 0, 'START', 0);
+  const startKey = problem.stateToKey(startState);
+  const startH = problem.heuristic(startState);
+  const startF = startH;
+
+  const heap = new MinHeap();
+  heap.push(initialNode, startF);
+
+  const gScore = new Map([[startKey, 0]]);
+  const frontierKeys = new Set([startKey]);
+  const explored = new Set();
+  let stepCounter = 1;
+  let finalNode = null;
+
+  while (heap.size() > 0 && steps.length < MAX_SPACE_SAFETY) {
+    const fNode = heap.heap[0].cost;
+    const currentNode = heap.pop();
+    const currKey = problem.stateToKey(currentNode.state);
+
+    if (currentNode.pathCost !== gScore.get(currKey)) {
+      continue;
+    }
+    frontierKeys.delete(currKey);
+
+    const hNode = problem.heuristic(currentNode.state);
+    const goalReached = problem.isGoal(currentNode.state);
+    const fCount = frontierKeys.size;
+
+    const sampleFrontier = (stepCounter <= 200 || goalReached)
+      ? heap.toSortedArray()
+          .filter(n => {
+            const k = problem.stateToKey(n.state);
+            return frontierKeys.has(k) && n.pathCost === gScore.get(k);
+          })
+          .slice(0, 30)
+          .map(n => {
+            const ch = problem.heuristic(n.state);
+            return {
+              state: n.state,
+              action: n.action,
+              cost: n.pathCost,
+              h: ch,
+              f: n.pathCost + ch
+            };
+          })
+      : [];
+
+    steps.push({
+      step: stepCounter++,
+      node: currentNode,
+      action: currentNode.action,
+      cost: currentNode.pathCost,
+      depth: currentNode.depth,
+      h: hNode,
+      f: fNode,
+      isGoal: goalReached,
+      isCutoff: false,
+      frontierSnapshot: sampleFrontier,
+      frontierCount: fCount,
+      exploredCount: explored.size,
+      parentState: currentNode.parent ? currentNode.parent.state : null
+    });
+
+    if (goalReached) {
+      finalNode = currentNode;
+      break;
+    }
+
+    explored.add(currKey);
+
+    const children = problem.expand(currentNode, 'ASTAR');
+    for (const child of children) {
+      const childKey = problem.stateToKey(child.state);
+      const newG = child.pathCost;
+
+      if (newG < (gScore.has(childKey) ? gScore.get(childKey) : Infinity)) {
+        gScore.set(childKey, newG);
+        const hChild = problem.heuristic(child.state);
+        const fChild = newG + hChild;
+        explored.delete(childKey);
+        frontierKeys.add(childKey);
+        heap.push(child, fChild);
+      }
+    }
+  }
+
+  return {
+    steps,
+    solutionPath: buildSolutionPath(finalNode),
+    finalNode,
+    totalExplored: explored.size,
+    status: finalNode ? 'FOUND' : 'FAILURE'
+  };
+}
+
 function runSearch(algo, startState, problem, limit = dlsLimit) {
   if (algo === 'DLS') {
     return DLS(startState, problem, limit);
@@ -588,6 +693,9 @@ function runSearch(algo, startState, problem, limit = dlsLimit) {
   }
   if (algo === 'GBFS') {
     return GBFS(startState, problem);
+  }
+  if (algo === 'ASTAR') {
+    return ASTAR(startState, problem);
   }
 
   const MAX_SPACE_SAFETY = 200000;
@@ -738,6 +846,7 @@ if (typeof window !== 'undefined') {
   window.DLS = DLS;
   window.IDS = IDS;
   window.GBFS = GBFS;
+  window.ASTAR = ASTAR;
   window.runSearch = runSearch;
 }
 
@@ -757,6 +866,10 @@ function applyStep(index) {
   const hEl = document.getElementById('nodeHeuristicText');
   if (hEl) {
     hEl.textContent = (s.h !== undefined) ? s.h : (problem.heuristic ? problem.heuristic(s.node.state) : '-');
+  }
+  const fEl = document.getElementById('nodeFText');
+  if (fEl) {
+    fEl.textContent = (s.f !== undefined) ? s.f : (s.cost + (problem.heuristic ? problem.heuristic(s.node.state) : 0));
   }
 
   const fCount = s.frontierCount !== undefined ? s.frontierCount : s.frontierSnapshot.length;
@@ -794,12 +907,15 @@ function renderFrontierList(frontierSnapshot, totalCount, algo, problem) {
     const row = document.createElement('div');
     const isNext = (algo === 'BFS' && idx === 0) ||
                    ((algo === 'DFS' || algo === 'DLS' || algo === 'IDS') && idx === frontierSnapshot.length - 1) ||
-                   ((algo === 'UCS' || algo === 'GBFS') && idx === 0);
+                   ((algo === 'UCS' || algo === 'GBFS' || algo === 'ASTAR') && idx === 0);
     row.className = `list-item ${isNext ? 'highlight-next' : ''}`;
 
-    const metricTag = (algo === 'GBFS' && item.h !== undefined)
-      ? `h=${item.h}`
-      : `g=${item.cost}`;
+    let metricTag = `g=${item.cost}`;
+    if (algo === 'GBFS' && item.h !== undefined) {
+      metricTag = `h=${item.h}`;
+    } else if (algo === 'ASTAR' && item.f !== undefined) {
+      metricTag = `f=${item.f}, g=${item.cost}, h=${item.h}`;
+    }
 
     row.innerHTML = `
       <div>
@@ -916,6 +1032,7 @@ function renderTraceTable(steps, problem) {
   const isDLS = (currentAlgorithm === 'DLS');
   const isIDS = (currentAlgorithm === 'IDS');
   const isGBFS = (currentAlgorithm === 'GBFS');
+  const isASTAR = (currentAlgorithm === 'ASTAR');
   const isRecursive = isDLS || isIDS;
 
   if (thead) {
@@ -937,6 +1054,16 @@ function renderTraceTable(steps, problem) {
           <th style="width: 95px;">Action</th>
           <th>Next State</th>
           <th style="width: 170px;">Results</th>
+        </tr>`;
+    } else if (isASTAR) {
+      thead.innerHTML = `<tr>
+          <th style="width: 60px;">Step</th>
+          <th>Node đang xét (State)</th>
+          <th style="width: 100px;">Hành động</th>
+          <th style="width: 175px;" title="f(n) = g(n) + h(n)">f(n) = g + h</th>
+          <th>Frontier</th>
+          <th style="width: 100px;">Explored</th>
+          <th style="width: 120px;">Kiểm tra Đích</th>
         </tr>`;
     } else if (isGBFS) {
       thead.innerHTML = `<tr>
@@ -1012,12 +1139,17 @@ function renderTraceTable(steps, problem) {
         goalText = '<span style="color: #d97706; font-weight: 700;">✂ CUTOFF</span>';
       }
 
-      const metricVal = isGBFS ? s.h : s.cost;
+      let metricDisplay = `<strong>${s.cost}</strong>`;
+      if (isGBFS) {
+        metricDisplay = `<strong>${s.h}</strong>`;
+      } else if (isASTAR) {
+        metricDisplay = `<strong>${s.f}</strong> <span style="font-size:0.75rem;color:var(--text-muted);">(g=${s.cost}, h=${s.h})</span>`;
+      }
       tr.innerHTML = `
         <td><strong>${s.step}</strong></td>
         <td style="color: var(--primary); font-weight: 600;">${problem.formatState(s.node.state)}</td>
         <td><span class="list-action-tag">${s.action}</span></td>
-        <td><strong>${metricVal}</strong></td>
+        <td>${metricDisplay}</td>
         <td>${frontierBrief}</td>
         <td>${s.exploredCount} nodes</td>
         <td>${goalText}</td>
@@ -1092,12 +1224,16 @@ function onAlgorithmChange(algoName) {
   const badge = document.getElementById('frontierTypeBadge');
   const dlsBox = document.getElementById('dlsLimitBox');
   const hRow = document.getElementById('nodeHeuristicRow');
+  const fRow = document.getElementById('nodeFRow');
 
   if (dlsBox) {
     dlsBox.style.display = (algoName === 'DLS') ? 'flex' : 'none';
   }
   if (hRow) {
-    hRow.style.display = (algoName === 'GBFS') ? 'flex' : 'none';
+    hRow.style.display = (algoName === 'GBFS' || algoName === 'ASTAR') ? 'flex' : 'none';
+  }
+  if (fRow) {
+    fRow.style.display = (algoName === 'ASTAR') ? 'flex' : 'none';
   }
 
   if (algoName === 'BFS') {
@@ -1112,6 +1248,8 @@ function onAlgorithmChange(algoName) {
     badge.textContent = 'Iterative Deepening (L=0..n)';
   } else if (algoName === 'GBFS') {
     badge.textContent = 'Priority Queue (Min-Heap h)';
+  } else if (algoName === 'ASTAR') {
+    badge.textContent = 'Priority Queue (Min-Heap f=g+h)';
   }
   initializeSearch();
 }
@@ -1390,11 +1528,15 @@ function copyTableData() {
       md += `| ${s.step} | ${problem.formatState(s.node.state)} | ${s.depth} | ${s.action} | ${nextStr} | ${resStr} |\n`;
     });
   } else {
-    const metricHeader = (currentAlgorithm === 'GBFS') ? 'h(n)' : 'Path Cost';
+    let metricHeader = 'Path Cost';
+    if (currentAlgorithm === 'GBFS') metricHeader = 'h(n)';
+    else if (currentAlgorithm === 'ASTAR') metricHeader = 'f(n) = g + h';
     md = `| Step | State | Action | ${metricHeader} | Explored | Goal |\n|---|---|---|---|---|---|\n`;
     traceSteps.forEach((s) => {
       const status = s.isGoal ? 'TRUE' : (s.isCutoff ? 'CUTOFF' : 'False');
-      const metricVal = (currentAlgorithm === 'GBFS') ? s.h : s.cost;
+      let metricVal = s.cost;
+      if (currentAlgorithm === 'GBFS') metricVal = s.h;
+      else if (currentAlgorithm === 'ASTAR') metricVal = `${s.f} (g=${s.cost}, h=${s.h})`;
       md += `| ${s.step} | ${problem.formatState(s.node.state)} | ${s.action} | ${metricVal} | ${s.exploredCount} | ${status} |\n`;
     });
   }
@@ -1404,7 +1546,7 @@ function copyTableData() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, GBFS, runSearch, countInversions, parseStateInput, parseVacuumInput };
+  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, GBFS, ASTAR, runSearch, countInversions, parseStateInput, parseVacuumInput };
 }
 
 if (typeof window !== 'undefined') {

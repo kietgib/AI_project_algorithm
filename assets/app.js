@@ -108,7 +108,7 @@ const PROBLEMS = {
       const row = Math.floor(zeroIdx / 3);
       const col = zeroIdx % 3;
 
-      const actions = (algo === 'UCS' || algo === 'DLS' || algo === 'IDS') ? [
+      const actions = (algo === 'UCS' || algo === 'DLS' || algo === 'IDS' || algo === 'RBFS') ? [
         { dr: -1, dc: 0, name: 'UP', cost: 1 },
         { dr: 1, dc: 0, name: 'DOWN', cost: 1 },
         { dr: 0, dc: -1, name: 'LEFT', cost: 2 },
@@ -194,7 +194,7 @@ const PROBLEMS = {
       if (algo === 'UCS' || algo === 'DLS' || algo === 'IDS') {
         suckCost = 2;
         moveCost = 1;
-      } else if (algo === 'ASTAR') {
+      } else if (algo === 'ASTAR' || algo === 'RBFS') {
         suckCost = 1;
         moveCost = 2;
       }
@@ -684,6 +684,164 @@ function ASTAR(startState, problem) {
   };
 }
 
+function RBFS(startState, problem) {
+  const MAX_SPACE_SAFETY = 200000;
+  const steps = [];
+  const initialNode = new SearchNode([...startState], null, 0, 'START', 0);
+  const startH = problem.heuristic(startState);
+  const pathStates = new Set([problem.stateToKey(startState)]);
+  const visitedNodes = new Set();
+  let stepCounter = 1;
+  let finalNode = null;
+
+  function recursiveRBFS(node, g, f, fLimit) {
+    if (steps.length >= MAX_SPACE_SAFETY) {
+      return [null, Infinity];
+    }
+
+    const currKey = problem.stateToKey(node.state);
+    const hNode = problem.heuristic(node.state);
+
+    if (problem.isGoal(node.state)) {
+      steps.push({
+        step: stepCounter++,
+        node: node,
+        action: node.action,
+        nextState: null,
+        cost: g,
+        depth: node.depth,
+        h: hNode,
+        f: f,
+        fLimit: fLimit,
+        bestF: f,
+        altF: Infinity,
+        resultType: 'SUCCESS',
+        isGoal: true,
+        isCutoff: false,
+        frontierSnapshot: [],
+        frontierCount: 0,
+        exploredCount: visitedNodes.size,
+        parentState: node.parent ? node.parent.state : null
+      });
+      finalNode = node;
+      return [node, f];
+    }
+
+    visitedNodes.add(currKey);
+
+    const rawChildren = problem.expand(node, 'RBFS');
+    const children = [];
+    for (const child of rawChildren) {
+      const cKey = problem.stateToKey(child.state);
+      if (!pathStates.has(cKey)) {
+        const ch = problem.heuristic(child.state);
+        const cf = Math.max(child.pathCost + ch, f);
+        children.push({
+          node: child,
+          g: child.pathCost,
+          h: ch,
+          f: cf
+        });
+      }
+    }
+
+    if (children.length === 0) {
+      steps.push({
+        step: stepCounter++,
+        node: node,
+        action: '-',
+        nextState: null,
+        cost: g,
+        depth: node.depth,
+        h: hNode,
+        f: f,
+        fLimit: fLimit,
+        bestF: Infinity,
+        altF: Infinity,
+        resultType: 'FAILURE',
+        isGoal: false,
+        isCutoff: false,
+        frontierSnapshot: [],
+        frontierCount: 0,
+        exploredCount: visitedNodes.size,
+        parentState: node.parent ? node.parent.state : null
+      });
+      return [null, Infinity];
+    }
+
+    while (true) {
+      if (steps.length >= MAX_SPACE_SAFETY) {
+        return [null, Infinity];
+      }
+
+      children.sort((a, b) => a.f - b.f);
+      const best = children[0];
+      const alternative = children.length > 1 ? children[1].f : Infinity;
+      const isBacktrack = (best.f === Infinity || best.f > fLimit);
+
+      const sampleFrontier = (stepCounter <= 200)
+        ? children.slice(0, 30).map(n => ({
+            state: n.node.state,
+            action: n.node.action,
+            cost: n.g,
+            h: n.h,
+            f: n.f
+          }))
+        : [];
+
+      steps.push({
+        step: stepCounter++,
+        node: node,
+        action: best.node.action,
+        nextState: best.node.state,
+        cost: g,
+        depth: node.depth,
+        h: hNode,
+        f: f,
+        fLimit: fLimit,
+        bestF: best.f,
+        altF: alternative,
+        resultType: isBacktrack ? 'BACKTRACK' : 'RECURSIVE',
+        isGoal: false,
+        isCutoff: isBacktrack,
+        frontierSnapshot: sampleFrontier,
+        frontierCount: children.length,
+        exploredCount: visitedNodes.size,
+        parentState: node.parent ? node.parent.state : null
+      });
+
+      if (isBacktrack) {
+        return [null, best.f];
+      }
+
+      const bestKey = problem.stateToKey(best.node.state);
+      pathStates.add(bestKey);
+      const [result, newF] = recursiveRBFS(
+        best.node,
+        best.g,
+        best.f,
+        Math.min(fLimit, alternative)
+      );
+      pathStates.delete(bestKey);
+
+      best.f = newF;
+      if (result !== null) {
+        return [result, best.f];
+      }
+    }
+  }
+
+  const [resNode] = recursiveRBFS(initialNode, 0, startH, Infinity);
+
+  return {
+    steps,
+    solutionPath: buildSolutionPath(finalNode || resNode),
+    finalNode: finalNode || resNode,
+    totalExplored: visitedNodes.size,
+    status: (finalNode || resNode) ? 'FOUND' : 'FAILURE'
+  };
+}
+
 function runSearch(algo, startState, problem, limit = dlsLimit) {
   if (algo === 'DLS') {
     return DLS(startState, problem, limit);
@@ -696,6 +854,9 @@ function runSearch(algo, startState, problem, limit = dlsLimit) {
   }
   if (algo === 'ASTAR') {
     return ASTAR(startState, problem);
+  }
+  if (algo === 'RBFS') {
+    return RBFS(startState, problem);
   }
 
   const MAX_SPACE_SAFETY = 200000;
@@ -847,6 +1008,7 @@ if (typeof window !== 'undefined') {
   window.IDS = IDS;
   window.GBFS = GBFS;
   window.ASTAR = ASTAR;
+  window.RBFS = RBFS;
   window.runSearch = runSearch;
 }
 
@@ -870,6 +1032,10 @@ function applyStep(index) {
   const fEl = document.getElementById('nodeFText');
   if (fEl) {
     fEl.textContent = (s.f !== undefined) ? s.f : (s.cost + (problem.heuristic ? problem.heuristic(s.node.state) : 0));
+  }
+  const fLimEl = document.getElementById('nodeFLimitText');
+  if (fLimEl) {
+    fLimEl.textContent = (s.fLimit === Infinity || s.fLimit === undefined) ? '∞' : s.fLimit;
   }
 
   const fCount = s.frontierCount !== undefined ? s.frontierCount : s.frontierSnapshot.length;
@@ -907,13 +1073,13 @@ function renderFrontierList(frontierSnapshot, totalCount, algo, problem) {
     const row = document.createElement('div');
     const isNext = (algo === 'BFS' && idx === 0) ||
                    ((algo === 'DFS' || algo === 'DLS' || algo === 'IDS') && idx === frontierSnapshot.length - 1) ||
-                   ((algo === 'UCS' || algo === 'GBFS' || algo === 'ASTAR') && idx === 0);
+                   ((algo === 'UCS' || algo === 'GBFS' || algo === 'ASTAR' || algo === 'RBFS') && idx === 0);
     row.className = `list-item ${isNext ? 'highlight-next' : ''}`;
 
     let metricTag = `g=${item.cost}`;
     if (algo === 'GBFS' && item.h !== undefined) {
       metricTag = `h=${item.h}`;
-    } else if (algo === 'ASTAR' && item.f !== undefined) {
+    } else if ((algo === 'ASTAR' || algo === 'RBFS') && item.f !== undefined) {
       metricTag = `f=${item.f}, g=${item.cost}, h=${item.h}`;
     }
 
@@ -1026,6 +1192,11 @@ function renderEndpoint(solPath, isGoalCurrent, currentStep, problem) {
   });
 }
 
+function formatRbfsVal(v) {
+  if (v === Infinity || v === undefined || v === null) return '∞';
+  return v;
+}
+
 function renderTraceTable(steps, problem) {
   const thead = document.getElementById('traceTableHead');
   const tbody = document.getElementById('traceTableBody');
@@ -1033,10 +1204,23 @@ function renderTraceTable(steps, problem) {
   const isIDS = (currentAlgorithm === 'IDS');
   const isGBFS = (currentAlgorithm === 'GBFS');
   const isASTAR = (currentAlgorithm === 'ASTAR');
+  const isRBFS = (currentAlgorithm === 'RBFS');
   const isRecursive = isDLS || isIDS;
 
   if (thead) {
-    if (isIDS) {
+    if (isRBFS) {
+      thead.innerHTML = `<tr>
+          <th style="width: 55px;">Step</th>
+          <th>Current State</th>
+          <th style="width: 65px;">Depth</th>
+          <th style="width: 90px;">Best Action</th>
+          <th>Best Next State</th>
+          <th style="width: 75px;">Best f</th>
+          <th style="width: 75px;">Alt f</th>
+          <th style="width: 75px;">F-limit</th>
+          <th style="width: 150px;">Results</th>
+        </tr>`;
+    } else if (isIDS) {
       thead.innerHTML = `<tr>
           <th style="width: 60px;">Step</th>
           <th style="width: 70px;">Limit</th>
@@ -1101,7 +1285,35 @@ function renderTraceTable(steps, problem) {
     tr.id = `trace-step-${idx}`;
     if (s.isGoal) tr.classList.add('goal-row');
 
-    if (isRecursive) {
+    if (isRBFS) {
+      let resultHtml = '<span style="color: #2563eb; font-weight: 700;">Recursive</span>';
+      if (s.resultType === 'BACKTRACK') {
+        resultHtml = '<span style="color: #d97706; font-weight: 700;">Backtrack</span>';
+      } else if (s.resultType === 'SUCCESS' || s.isGoal) {
+        resultHtml = '<span style="color: #059669; font-weight: 800;">✓ Success (Đích)</span>';
+      } else if (s.resultType === 'FAILURE') {
+        resultHtml = '<span style="color: #dc2626; font-weight: 700;">Failure</span>';
+      }
+
+      const actionHtml = (s.action && s.action !== '-')
+        ? `<span class="list-action-tag">${s.action}</span>`
+        : '<span style="color: #94a3b8;">—</span>';
+      const nextStateHtml = s.nextState
+        ? `<span style="color: var(--text-main); font-weight: 600;">${problem.formatState(s.nextState)}</span>`
+        : '<span style="color: #94a3b8;">—</span>';
+
+      tr.innerHTML = `
+        <td><strong>${s.step}</strong></td>
+        <td style="color: var(--primary); font-weight: 600;">${problem.formatState(s.node.state)}</td>
+        <td><strong>${s.depth}</strong></td>
+        <td>${actionHtml}</td>
+        <td>${nextStateHtml}</td>
+        <td><strong>${formatRbfsVal(s.bestF)}</strong></td>
+        <td>${formatRbfsVal(s.altF)}</td>
+        <td>${formatRbfsVal(s.fLimit)}</td>
+        <td>${resultHtml}</td>
+      `;
+    } else if (isRecursive) {
       let resultHtml = '<span style="color: #2563eb; font-weight: 700;">Recursive</span>';
       if (s.resultType === 'CUTOFF' || s.isCutoff) {
         resultHtml = '<span style="color: #d97706; font-weight: 700;">Cutoff</span>';
@@ -1173,8 +1385,9 @@ function renderTraceTable(steps, problem) {
     }
     const omitTr = document.createElement('tr');
     omitTr.className = 'table-omitted-row';
+    const omitCols = isRBFS ? 9 : (isDLS ? 6 : 7);
     omitTr.innerHTML = `
-      <td colspan="${isDLS ? 6 : 7}" style="text-align: center; color: #64748b; font-style: italic; background: #f8fafc; padding: 10px; font-size: 0.8rem;">
+      <td colspan="${omitCols}" style="text-align: center; color: #64748b; font-style: italic; background: #f8fafc; padding: 10px; font-size: 0.8rem;">
         ... Đã ẩn ${steps.length - headCount - tailCount} bước trung gian để giao diện chạy siêu mượt (Tổng số bước: ${steps.length} steps) ...
       </td>
     `;
@@ -1225,15 +1438,19 @@ function onAlgorithmChange(algoName) {
   const dlsBox = document.getElementById('dlsLimitBox');
   const hRow = document.getElementById('nodeHeuristicRow');
   const fRow = document.getElementById('nodeFRow');
+  const fLimRow = document.getElementById('nodeFLimitRow');
 
   if (dlsBox) {
     dlsBox.style.display = (algoName === 'DLS') ? 'flex' : 'none';
   }
   if (hRow) {
-    hRow.style.display = (algoName === 'GBFS' || algoName === 'ASTAR') ? 'flex' : 'none';
+    hRow.style.display = (algoName === 'GBFS' || algoName === 'ASTAR' || algoName === 'RBFS') ? 'flex' : 'none';
   }
   if (fRow) {
-    fRow.style.display = (algoName === 'ASTAR') ? 'flex' : 'none';
+    fRow.style.display = (algoName === 'ASTAR' || algoName === 'RBFS') ? 'flex' : 'none';
+  }
+  if (fLimRow) {
+    fLimRow.style.display = (algoName === 'RBFS') ? 'flex' : 'none';
   }
 
   if (algoName === 'BFS') {
@@ -1250,6 +1467,8 @@ function onAlgorithmChange(algoName) {
     badge.textContent = 'Priority Queue (Min-Heap h)';
   } else if (algoName === 'ASTAR') {
     badge.textContent = 'Priority Queue (Min-Heap f=g+h)';
+  } else if (algoName === 'RBFS') {
+    badge.textContent = 'Recursive Best-First (F-limit)';
   }
   initializeSearch();
 }
@@ -1509,7 +1728,16 @@ function closeModal(id) {
 function copyTableData() {
   const problem = getCurrentProblem();
   let md = '';
-  if (currentAlgorithm === 'IDS') {
+  if (currentAlgorithm === 'RBFS') {
+    md = `| Step | State | Depth | Action | Next State | Best f | Alt f | F-limit | Results |\n|---|---|---|---|---|---|---|---|---|\n`;
+    traceSteps.forEach((s) => {
+      const nextStr = s.nextState ? problem.formatState(s.nextState) : '-';
+      const resStr = s.resultType === 'SUCCESS' ? 'Success'
+        : (s.resultType === 'BACKTRACK' ? 'Backtrack'
+        : (s.resultType === 'FAILURE' ? 'Failure' : 'Recursive'));
+      md += `| ${s.step} | ${problem.formatState(s.node.state)} | ${s.depth} | ${s.action} | ${nextStr} | ${formatRbfsVal(s.bestF)} | ${formatRbfsVal(s.altF)} | ${formatRbfsVal(s.fLimit)} | ${resStr} |\n`;
+    });
+  } else if (currentAlgorithm === 'IDS') {
     md = `| Step | Limit | State | Depth | Action | Next State | Results |\n|---|---|---|---|---|---|---|\n`;
     traceSteps.forEach((s) => {
       const nextStr = s.nextState ? problem.formatState(s.nextState) : '-';
@@ -1546,7 +1774,7 @@ function copyTableData() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, GBFS, ASTAR, runSearch, countInversions, parseStateInput, parseVacuumInput };
+  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, GBFS, ASTAR, RBFS, runSearch, countInversions, parseStateInput, parseVacuumInput };
 }
 
 if (typeof window !== 'undefined') {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Trần Gia Kiệt - 24110103 | Mô phỏng tìm kiếm BFS, DFS, UCS, DLS, IDS, GBFS, A* & RBFS</title>
+  <title>Trần Gia Kiệt - 24110103 | Mô phỏng Thuật toán Tìm kiếm AI</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,7 +16,7 @@
           TRẦN GIA KIỆT 
           <span class="student-badge">MSSV: 24110103</span>
         </h1>
-        <p class="app-subtitle" id="appSubtitle">Mô phỏng thuật toán tìm kiếm BFS, DFS, UCS, DLS, IDS, GBFS, A* & RBFS</p>
+        <p class="app-subtitle" id="appSubtitle">Mô phỏng BFS, DFS, UCS, DLS, IDS, GBFS, A*, RBFS, Hill Climbing & Simulated Annealing</p>
       </div>
 
       <div class="header-actions">
@@ -44,7 +44,7 @@
         </select>
       </div>
 
-      <!-- 2. Combo Box Chọn Thuật toán (BFS, DFS, UCS, DLS, IDS, GBFS, A*, RBFS) -->
+      <!-- 2. Combo Box Chọn Thuật toán -->
       <div class="control-item">
         <span class="control-label">Thuật toán:</span>
         <select id="algoSelect" onchange="onAlgorithmChange(this.value)">
@@ -56,6 +56,8 @@
           <option value="GBFS">GBFS (Greedy Best-First Search)</option>
           <option value="ASTAR">A* (A-Star: f = g + h)</option>
           <option value="RBFS">RBFS (Recursive Best-First Search)</option>
+          <option value="HC">Hill Climbing (Leo đồi)</option>
+          <option value="SA">Simulated Annealing (Tôi luyện mô phỏng)</option>
         </select>
       </div>
 
@@ -64,6 +66,10 @@
         <input type="number" id="dlsLimitInput" min="0" max="50" value="2"
                onchange="onDlsLimitChange(this.value)"
                style="width: 58px; padding: 4px 6px; font-weight: 700; text-align: center;">
+      </div>
+
+      <div class="control-item" id="saControlBox" style="display: none; align-items: center; gap: 0.35rem;">
+        <button class="btn" onclick="initializeSearch()" title="Chạy lại Simulated Annealing (ngẫu nhiên)">↻ Chạy lại SA</button>
       </div>
 
       <!-- 3. Combo Box Chọn Trạng thái mẫu (Presets) -->
@@ -150,6 +156,10 @@
             <div class="info-row" id="nodeFLimitRow" style="display: none;">
               <span class="info-label">F-limit:</span>
               <span class="info-val" id="nodeFLimitText">∞</span>
+            </div>
+            <div class="info-row" id="nodeTempRow" style="display: none;">
+              <span class="info-label">Nhiệt độ T:</span>
+              <span class="info-val" id="nodeTempText">10</span>
             </div>
             <div class="info-row">
               <span class="info-label">Depth:</span>
@@ -239,13 +249,13 @@
   </main>
 
   <div class="modal-backdrop" id="compareModal">
-    <div class="modal-box" style="max-width: 880px;">
+    <div class="modal-box" style="max-width: 980px;">
       <div class="modal-head">
-        <h3 style="font-size: 1rem; font-weight: 700; color: var(--primary);">So sánh 8 Thuật toán Tìm kiếm</h3>
+        <h3 style="font-size: 1rem; font-weight: 700; color: var(--primary);">So sánh 10 Thuật toán Tìm kiếm</h3>
         <button class="btn" onclick="closeModal('compareModal')" style="padding: 0.2rem 0.5rem;">✕</button>
       </div>
       <div class="modal-content">
-        <table style="width: 100%; margin-bottom: 1rem;">
+        <table style="width: 100%; margin-bottom: 1rem; font-size: 0.78rem;">
           <thead>
             <tr>
               <th>Đặc điểm</th>
@@ -257,22 +267,26 @@
               <th>GBFS</th>
               <th>A*</th>
               <th>RBFS</th>
+              <th>Hill Climbing</th>
+              <th>Simulated Annealing</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Cấu trúc Frontier</strong></td>
-              <td>Hàng đợi FIFO</td>
-              <td>Ngăn xếp LIFO</td>
+              <td><strong>Cấu trúc</strong></td>
+              <td>FIFO</td>
+              <td>LIFO</td>
               <td>Min-Heap g</td>
-              <td>Đệ quy limit L</td>
-              <td>Lặp DLS L=0..</td>
+              <td>Limit L</td>
+              <td>Lặp L=0..</td>
               <td>Min-Heap h</td>
-              <td>Min-Heap f=g+h</td>
-              <td>Đệ quy F-limit</td>
+              <td>Min-Heap f</td>
+              <td>F-limit</td>
+              <td>Chọn best h</td>
+              <td>Ngẫu nhiên + T</td>
             </tr>
             <tr>
-              <td><strong>Tính tối ưu</strong></td>
+              <td><strong>Tối ưu</strong></td>
               <td><span style="color:#059669; font-weight:bold;">Tối ưu bước</span></td>
               <td><span style="color:#dc2626; font-weight:bold;">Không</span></td>
               <td><span style="color:#059669; font-weight:bold;">Tối ưu g</span></td>
@@ -281,28 +295,21 @@
               <td><span style="color:#dc2626; font-weight:bold;">Không</span></td>
               <td><span style="color:#059669; font-weight:bold;">Tối ưu g</span></td>
               <td><span style="color:#059669; font-weight:bold;">Tối ưu g</span></td>
-            </tr>
-            <tr>
-              <td><strong>Cơ chế mở rộng</strong></td>
-              <td>Theo từng tầng</td>
-              <td>Đi sâu nhánh</td>
-              <td>g nhỏ nhất</td>
-              <td>Tối đa độ sâu L</td>
-              <td>Tăng dần L</td>
-              <td>h nhỏ nhất</td>
-              <td>f=g+h nhỏ nhất</td>
-              <td>Best f & Alt f</td>
+              <td><span style="color:#dc2626; font-weight:bold;">Không</span></td>
+              <td><span style="color:#d97706; font-weight:bold;">Xác suất</span></td>
             </tr>
             <tr>
               <td><strong>Đặc biệt</strong></td>
-              <td>c = 1</td>
-              <td>c = 1</td>
-              <td>c >= 0</td>
-              <td>CUTOFF/FAIL</td>
-              <td>Tiết kiệm RAM</td>
-              <td>Chỉ xét h(n)</td>
-              <td>Lưu toàn bộ cây</td>
-              <td>Tối ưu + tiết kiệm RAM</td>
+              <td>Theo tầng</td>
+              <td>Theo nhánh</td>
+              <td>g nhỏ nhất</td>
+              <td>CUTOFF</td>
+              <td>Ít RAM</td>
+              <td>Chỉ h(n)</td>
+              <td>g + h</td>
+              <td>Ít RAM</td>
+              <td>Dễ kẹt cực trị</td>
+              <td>Thoát cực trị bằng exp(-ΔE/T)</td>
             </tr>
           </tbody>
         </table>

@@ -1209,6 +1209,13 @@ function LOCAL_BEAM_SEARCH(startState, problem, k = beamK, maxSteps = 100) {
       h: getScore(n.state)
     }));
 
+    const neighborSnapshots = allNeighbors.slice(0, 30).map(n => ({
+      state: [...n.state],
+      action: n.action,
+      cost: n.pathCost,
+      h: getScore(n.state)
+    }));
+
     const repNode = states[0];
     steps.push({
       step: stepCounter++,
@@ -1222,8 +1229,8 @@ function LOCAL_BEAM_SEARCH(startState, problem, k = beamK, maxSteps = 100) {
       beamStates: beamSnapshots,
       neighborCount: allNeighbors.length,
       selectedStates: selectedSnapshots,
-      frontierSnapshot: selectedSnapshots,
-      frontierCount: selectedSnapshots.length,
+      frontierSnapshot: neighborSnapshots,
+      frontierCount: allNeighbors.length,
       exploredCount: totalVisited,
       isGoal: false,
       resultType: 'BEAM_EXPAND'
@@ -1485,7 +1492,8 @@ function renderFrontierList(frontierSnapshot, totalCount, algo, problem) {
   listEl.innerHTML = '';
 
   if (actualCount === 0 || frontierSnapshot.length === 0) {
-    listEl.innerHTML = `<div style="color: var(--text-light); text-align: center; padding: 2rem 0; font-size: 0.8rem;">Frontier rỗng (0 node)</div>`;
+    const emptyText = (algo === 'LBS') ? 'Không còn neighbor states (0 node)' : 'Frontier rỗng (0 node)';
+    listEl.innerHTML = `<div style="color: var(--text-light); text-align: center; padding: 2rem 0; font-size: 0.8rem;">${emptyText}</div>`;
     return;
   }
 
@@ -1530,7 +1538,9 @@ function renderFrontierList(frontierSnapshot, totalCount, algo, problem) {
   if (actualCount > frontierSnapshot.length) {
     const moreNotice = document.createElement('div');
     moreNotice.style.cssText = 'color: #64748b; font-size: 0.72rem; text-align: center; padding: 6px; font-style: italic;';
-    moreNotice.textContent = `... còn ${actualCount - frontierSnapshot.length} nodes nữa trong frontier ...`;
+    moreNotice.textContent = (algo === 'LBS')
+      ? `... còn ${actualCount - frontierSnapshot.length} neighbor states nữa ...`
+      : `... còn ${actualCount - frontierSnapshot.length} nodes nữa trong frontier ...`;
     listEl.appendChild(moreNotice);
   }
 }
@@ -1986,6 +1996,7 @@ function onProblemChange(problemId) {
 function onAlgorithmChange(algoName) {
   currentAlgorithm = algoName;
   const badge = document.getElementById('frontierTypeBadge');
+  const frontierTitle = document.getElementById('frontierBoxTitle');
   const dlsBox = document.getElementById('dlsLimitBox');
   const saBox = document.getElementById('saControlBox');
   const beamKBox = document.getElementById('beamKBox');
@@ -2009,6 +2020,9 @@ function onAlgorithmChange(algoName) {
   }
   if (hLabel) {
     hLabel.textContent = (algoName === 'LBS') ? 'Score h(n):' : 'Heuristic h(n):';
+  }
+  if (frontierTitle) {
+    frontierTitle.textContent = (algoName === 'LBS') ? 'NEIGHBOR STATES (Trạng thái lân cận)' : 'FRONTIER (Tập biên)';
   }
   if (fRow) {
     fRow.style.display = (algoName === 'ASTAR' || algoName === 'RBFS') ? 'flex' : 'none';

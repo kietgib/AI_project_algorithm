@@ -275,6 +275,7 @@ let currentAlgorithm = 'BFS';
 let currentState = [...PROBLEMS['8puzzle'].defaultState];
 let dlsLimit = 2;
 let beamK = 2;
+let nondetLimit = 5;
 let foundDepthLimit = null;
 let searchStatus = 'FOUND';
 
@@ -1252,6 +1253,268 @@ function LOCAL_BEAM_SEARCH(startState, problem, k = beamK, maxSteps = 100) {
   };
 }
 
+function NONDET_SEARCH(startState, problem, maxDepth = nondetLimit, maxSteps = 5000) {
+  const isGoal = (state) => {
+    if (problem.id === 'vacuum') return state[1] === 'C' && state[2] === 'C';
+    return problem.isGoal(state);
+  };
+
+  const getActions = (state) => {
+    if (problem.id === 'vacuum') {
+      const [pos, roomA, roomB] = state;
+      const acts = [];
+      if (pos === 'A') {
+        acts.push('RIGHT');
+        if (roomA === 'D') acts.push('SUCK');
+      } else {
+        acts.push('LEFT');
+        if (roomB === 'D') acts.push('SUCK');
+      }
+      return acts;
+    }
+    const zero = state.indexOf(0);
+    const row = Math.floor(zero / 3);
+    const col = zero % 3;
+    const acts = [];
+    if (row > 0) acts.push('UP');
+    if (row < 2) acts.push('DOWN');
+    if (col > 0) acts.push('LEFT');
+    if (col < 2) acts.push('RIGHT');
+    return acts;
+  };
+
+  const getResults = (state, action) => {
+    if (problem.id === 'vacuum') {
+      const [pos, roomA, roomB] = state;
+      if (action === 'RIGHT') return [['B', roomA, roomB]];
+      if (action === 'LEFT') return [['A', roomA, roomB]];
+      if (action === 'SUCK') {
+        return pos === 'A'
+          ? [['A', 'C', 'D'], ['A', 'C', 'C']]
+          : [['B', 'D', 'C'], ['B', 'C', 'C']];
+      }
+      return [];
+    }
+    const zero = state.indexOf(0);
+    const moves = { UP: -3, DOWN: 3, LEFT: -1, RIGHT: 1 };
+    const newPos = zero + moves[action];
+    const nextState = [...state];
+    nextState[zero] = nextState[newPos];
+    nextState[newPos] = 0;
+    return [nextState, [...state]];
+  };
+
+  const steps = [];
+  const depthLimitVal = Math.max(1, maxDepth || 5);
+  const visitedStates = new Set();
+  let stepCounter = 1;
+  let finalNode = null;
+  let depthLimitHit = false;
+  let stepCapHit = false;
+
+  const pushStep = (payload) => {
+    if (steps.length >= maxSteps) {
+      stepCapHit = true;
+      return false;
+    }
+    steps.push({
+      step: stepCounter++,
+      exploredCount: visitedStates.size,
+      ...payload
+    });
+    return true;
+  };
+
+  function orSearch(state, pathSet, depth, parentNode, incomingAction) {
+    if (stepCapHit || steps.length >= maxSteps) {
+      stepCapHit = true;
+      return null;
+    }
+    const key = problem.stateToKey(state);
+    visitedStates.add(key);
+    const curNode = new SearchNode([...state], parentNode, depth, incomingAction, depth);
+
+    if (isGoal(state)) {
+      finalNode = curNode;
+      pushStep({
+        nodeType: 'OR',
+        node: curNode,
+        parentState: parentNode ? parentNode.state : null,
+        action: '-',
+        outcomes: [],
+        depth,
+        cost: depth,
+        resultType: 'GOAL',
+        isGoal: true,
+        isCutoff: false,
+        frontierSnapshot: [],
+        frontierCount: 0
+      });
+      return { type: 'GOAL', node: curNode, state: [...state] };
+    }
+
+    if (depth >= depthLimitVal) {
+      depthLimitHit = true;
+      pushStep({
+        nodeType: 'OR',
+        node: curNode,
+        parentState: parentNode ? parentNode.state : null,
+        action: '-',
+        outcomes: [],
+        depth,
+        cost: depth,
+        resultType: 'DEPTH_LIMIT',
+        isGoal: false,
+        isCutoff: true,
+        frontierSnapshot: [],
+        frontierCount: 0
+      });
+      return null;
+    }
+
+    if (pathSet.has(key)) {
+      pushStep({
+        nodeType: 'OR',
+        node: curNode,
+        parentState: parentNode ? parentNode.state : null,
+        action: '-',
+        outcomes: [],
+        depth,
+        cost: depth,
+        resultType: 'CYCLE',
+        isGoal: false,
+        isCutoff: false,
+        frontierSnapshot: [],
+        frontierCount: 0
+      });
+      return null;
+    }
+
+    const nextPath = new Set(pathSet);
+    nextPath.add(key);
+
+    for (const action of getActions(state)) {
+      if (stepCapHit) return null;
+      const outcomes = getResults(state, action);
+      const outcomeSnaps = outcomes.map((st) => ({
+        state: [...st],
+        action,
+        cost: depth + 1
+      }));
+
+      pushStep({
+        nodeType: 'OR',
+        node: curNode,
+        parentState: parentNode ? parentNode.state : null,
+        action,
+        outcomes,
+        depth,
+        cost: depth,
+        resultType: 'TRY_ACTION',
+        isGoal: false,
+        isCutoff: false,
+        frontierSnapshot: outcomeSnaps,
+        frontierCount: outcomeSnaps.length
+      });
+
+      const plan = andSearch(outcomes, nextPath, depth + 1, curNode, action, state);
+      if (plan !== null) {
+        return { type: 'ACTION', action, node: curNode, state: [...state], branches: plan };
+      }
+    }
+
+    return null;
+  }
+
+  function andSearch(outcomes, pathSet, depth, parentNode, action, anchorState) {
+    if (stepCapHit || steps.length >= maxSteps) {
+      stepCapHit = true;
+      return null;
+    }
+    const anchorNode = new SearchNode([...anchorState], parentNode, depth, action, depth);
+    const outcomeSnaps = outcomes.map((st) => ({
+      state: [...st],
+      action,
+      cost: depth
+    }));
+
+    pushStep({
+      nodeType: 'AND',
+      node: anchorNode,
+      parentState: parentNode ? parentNode.state : null,
+      action,
+      outcomes,
+      depth,
+      cost: depth,
+      resultType: 'AND_CHECK',
+      isGoal: false,
+      isCutoff: false,
+      frontierSnapshot: outcomeSnaps,
+      frontierCount: outcomeSnaps.length
+    });
+
+    const plans = [];
+    for (const outState of outcomes) {
+      if (stepCapHit) return null;
+      const subPlan = orSearch(outState, pathSet, depth + 1, anchorNode, action);
+      if (subPlan === null) {
+        pushStep({
+          nodeType: 'AND',
+          node: anchorNode,
+          parentState: parentNode ? parentNode.state : null,
+          action,
+          nextState: [...outState],
+          outcomes: [outState],
+          depth,
+          cost: depth,
+          resultType: 'OUTCOME_FAILED',
+          isGoal: false,
+          isCutoff: false,
+          frontierSnapshot: [],
+          frontierCount: 0
+        });
+        return null;
+      }
+      plans.push({ state: [...outState], plan: subPlan });
+    }
+
+    return plans;
+  }
+
+  const solution = orSearch(startState, new Set(), 0, null, 'START');
+
+  let solPath = null;
+  if (solution !== null) {
+    solPath = [];
+    const walkPlan = (node, pState) => {
+      if (!node) return;
+      if (node.type === 'GOAL') {
+        solPath.push({ state: node.state, action: 'GOAL', cost: solPath.length, depth: solPath.length, parentState: pState });
+        return;
+      }
+      solPath.push({ state: node.state, action: node.action, cost: solPath.length, depth: solPath.length, parentState: pState });
+      for (const br of node.branches) {
+        walkPlan(br.plan, node.state);
+      }
+    };
+    walkPlan(solution, null);
+  }
+
+  let status = 'NO_FINITE_PLAN';
+  if (solution !== null) status = 'FOUND';
+  else if (stepCapHit) status = 'MAX_STEPS';
+  else if (depthLimitHit) status = 'NO_FINITE_PLAN';
+
+  return {
+    steps,
+    solutionPath: solPath,
+    finalNode: solution !== null ? finalNode : null,
+    totalExplored: visitedStates.size,
+    conditionalPlan: solution,
+    status
+  };
+}
+
 function runSearch(algo, startState, problem, limit = dlsLimit) {
   if (algo === 'DLS') {
     return DLS(startState, problem, limit);
@@ -1276,6 +1539,9 @@ function runSearch(algo, startState, problem, limit = dlsLimit) {
   }
   if (algo === 'LBS') {
     return LOCAL_BEAM_SEARCH(startState, problem, beamK);
+  }
+  if (algo === 'NONDET') {
+    return NONDET_SEARCH(startState, problem, nondetLimit);
   }
 
   const MAX_SPACE_SAFETY = 200000;
@@ -1431,7 +1697,9 @@ if (typeof window !== 'undefined') {
   window.HILL_CLIMBING = HILL_CLIMBING;
   window.SIMULATED_ANNEALING = SIMULATED_ANNEALING;
   window.LOCAL_BEAM_SEARCH = LOCAL_BEAM_SEARCH;
+  window.NONDET_SEARCH = NONDET_SEARCH;
   window.onBeamKChange = onBeamKChange;
+  window.onNondetLimitChange = onNondetLimitChange;
   window.runSearch = runSearch;
 }
 
@@ -1501,18 +1769,20 @@ function renderFrontierList(frontierSnapshot, totalCount, algo, problem) {
     const row = document.createElement('div');
     const isNext = (algo === 'BFS' && idx === 0) ||
                    ((algo === 'DFS' || algo === 'DLS' || algo === 'IDS') && idx === frontierSnapshot.length - 1) ||
-                   ((algo === 'UCS' || algo === 'GBFS' || algo === 'ASTAR' || algo === 'RBFS' || algo === 'HC') && idx === 0) ||
+                   ((algo === 'UCS' || algo === 'GBFS' || algo === 'ASTAR' || algo === 'RBFS' || algo === 'HC' || algo === 'NONDET') && idx === 0) ||
                    (algo === 'LBS' && idx < beamK);
     row.className = `list-item ${isNext ? 'highlight-next' : ''}`;
 
     let metricTag = `g=${item.cost}`;
-    if ((algo === 'GBFS' || algo === 'HC' || algo === 'SA' || algo === 'LBS') && item.h !== undefined) {
+    if (algo === 'NONDET') {
+      metricTag = `depth=${item.cost}`;
+    } else if ((algo === 'GBFS' || algo === 'HC' || algo === 'SA' || algo === 'LBS') && item.h !== undefined) {
       metricTag = `h=${item.h}`;
     } else if ((algo === 'ASTAR' || algo === 'RBFS') && item.f !== undefined) {
       metricTag = `f=${item.f}, g=${item.cost}, h=${item.h}`;
     }
 
-    const nextBadgeText = (algo === 'LBS') ? 'K-NS' : 'Kế tiếp';
+    const nextBadgeText = (algo === 'LBS') ? 'K-NS' : ((algo === 'NONDET') ? 'Outcome' : 'Kế tiếp');
     row.innerHTML = `
       <div>
         <span class="list-idx">#${idx + 1}</span>
@@ -1582,6 +1852,12 @@ function renderEndpoint(solPath, isGoalCurrent, currentStep, problem) {
       statusEl.style.color = '#d97706';
       statusEl.style.borderColor = '#fde68a';
       statusEl.innerHTML = `<span>⏱ ĐẠT GIỚI HẠN BƯỚC (MAX STEPS)</span> <span>Dừng tại Step ${currentStep}</span>`;
+    } else if (searchStatus === 'NO_FINITE_PLAN') {
+      statusEl.className = 'endpoint-status';
+      statusEl.style.background = '#fef2f2';
+      statusEl.style.color = '#dc2626';
+      statusEl.style.borderColor = '#fecaca';
+      statusEl.innerHTML = `<span>✕ KHÔNG CÓ KẾ HOẠCH HỮU HẠN (Limit=${nondetLimit})</span> <span>Dừng tại Step ${currentStep}</span>`;
     } else {
       statusEl.className = 'endpoint-status';
       statusEl.style.background = '#fef2f2';
@@ -1602,7 +1878,11 @@ function renderEndpoint(solPath, isGoalCurrent, currentStep, problem) {
   if (!solPath || solPath.length === 0) {
     pathCountBadge.textContent = '0 bước';
     const emptyMsg = (!solPath && traceSteps.length > 0)
-      ? (searchStatus === 'CUTOFF' ? `Chưa tìm thấy đích trong độ sâu ${dlsLimit} (CUTOFF)` : 'Không có đường đi đến đích')
+      ? (searchStatus === 'CUTOFF'
+          ? `Chưa tìm thấy đích trong độ sâu ${dlsLimit} (CUTOFF)`
+          : (searchStatus === 'NO_FINITE_PLAN'
+              ? 'No guaranteed finite plan found (Cycle / Depth limit)'
+              : 'Không có đường đi đến đích'))
       : 'Đang tìm đường đi...';
     pathListEl.innerHTML = `<div style="color: var(--text-light); text-align: center; padding: 2rem 0; font-size: 0.8rem;">${emptyMsg}</div>`;
     return;
@@ -1658,10 +1938,21 @@ function renderTraceTable(steps, problem) {
   const isHC = (currentAlgorithm === 'HC');
   const isSA = (currentAlgorithm === 'SA');
   const isLBS = (currentAlgorithm === 'LBS');
+  const isNONDET = (currentAlgorithm === 'NONDET');
   const isRecursive = isDLS || isIDS;
 
   if (thead) {
-    if (isLBS) {
+    if (isNONDET) {
+      thead.innerHTML = `<tr>
+          <th style="width: 55px;">Step</th>
+          <th style="width: 95px;">Node Type</th>
+          <th style="width: 65px;">Depth</th>
+          <th>State</th>
+          <th style="width: 95px;">Action</th>
+          <th>Outcomes / Target</th>
+          <th style="width: 175px;">Results</th>
+        </tr>`;
+    } else if (isLBS) {
       thead.innerHTML = `<tr>
           <th style="width: 55px;">Step</th>
           <th>Beam hiện tại (K=${beamK})</th>
@@ -1768,7 +2059,40 @@ function renderTraceTable(steps, problem) {
     tr.id = `trace-step-${idx}`;
     if (s.isGoal) tr.classList.add('goal-row');
 
-    if (isLBS) {
+    if (isNONDET) {
+      const typeBadge = s.nodeType === 'AND'
+        ? '<span style="background:#f3e8ff; color:#7c3aed; padding:2px 6px; border-radius:4px; font-weight:700; font-size:0.75rem;">AND-SEARCH</span>'
+        : '<span style="background:#eff6ff; color:#2563eb; padding:2px 6px; border-radius:4px; font-weight:700; font-size:0.75rem;">OR-SEARCH</span>';
+      const actionHtml = (s.action && s.action !== '-')
+        ? `<span class="list-action-tag">${s.action}</span>`
+        : '<span style="color: #94a3b8;">—</span>';
+      const outcomesHtml = (s.outcomes && s.outcomes.length > 0)
+        ? s.outcomes.map(st => `<div>${problem.formatState(st)}</div>`).join('')
+        : '<span style="color: #94a3b8;">—</span>';
+
+      let resultHtml = '<span style="color: #2563eb; font-weight: 700;">Try action</span>';
+      if (s.resultType === 'GOAL' || s.isGoal) {
+        resultHtml = '<span style="color: #059669; font-weight: 800;">✓ Goal reached!</span>';
+      } else if (s.resultType === 'DEPTH_LIMIT') {
+        resultHtml = `<span style="color: #d97706; font-weight: 700;">✂ Depth limit (${nondetLimit})</span>`;
+      } else if (s.resultType === 'CYCLE') {
+        resultHtml = '<span style="color: #dc2626; font-weight: 700;">↻ Cycle detected!</span>';
+      } else if (s.resultType === 'AND_CHECK') {
+        resultHtml = '<span style="color: #7c3aed; font-weight: 700;">Kiểm tra outcomes</span>';
+      } else if (s.resultType === 'OUTCOME_FAILED') {
+        resultHtml = '<span style="color: #dc2626; font-weight: 700;">✕ One outcome failed!</span>';
+      }
+
+      tr.innerHTML = `
+        <td><strong>${s.step}</strong></td>
+        <td>${typeBadge}</td>
+        <td><strong>${s.depth}</strong></td>
+        <td style="color: var(--primary); font-weight: 600;">${problem.formatState(s.node.state)}</td>
+        <td>${actionHtml}</td>
+        <td style="text-align: left; font-size: 0.78rem;">${outcomesHtml}</td>
+        <td>${resultHtml}</td>
+      `;
+    } else if (isLBS) {
       const beamHtml = (s.beamStates || []).map(b =>
         `<div><span style="color: var(--primary); font-weight: 600;">${problem.formatState(b.state)}</span> <span style="color: var(--text-muted);">(h=${b.h})</span></div>`
       ).join('');
@@ -1946,7 +2270,7 @@ function renderTraceTable(steps, problem) {
     }
     const omitTr = document.createElement('tr');
     omitTr.className = 'table-omitted-row';
-    const omitCols = (isRBFS || isSA) ? 9 : (isLBS ? 5 : (isDLS ? 6 : 7));
+    const omitCols = (isRBFS || isSA) ? 9 : (isNONDET ? 7 : (isLBS ? 5 : (isDLS ? 6 : 7)));
     omitTr.innerHTML = `
       <td colspan="${omitCols}" style="text-align: center; color: #64748b; font-style: italic; background: #f8fafc; padding: 10px; font-size: 0.8rem;">
         ... Đã ẩn ${steps.length - headCount - tailCount} bước trung gian để giao diện chạy siêu mượt (Tổng số bước: ${steps.length} steps) ...
@@ -2000,6 +2324,7 @@ function onAlgorithmChange(algoName) {
   const dlsBox = document.getElementById('dlsLimitBox');
   const saBox = document.getElementById('saControlBox');
   const beamKBox = document.getElementById('beamKBox');
+  const nondetBox = document.getElementById('nondetLimitBox');
   const hRow = document.getElementById('nodeHeuristicRow');
   const hLabel = document.getElementById('nodeHeuristicLabel');
   const fRow = document.getElementById('nodeFRow');
@@ -2014,6 +2339,9 @@ function onAlgorithmChange(algoName) {
   }
   if (beamKBox) {
     beamKBox.style.display = (algoName === 'LBS') ? 'flex' : 'none';
+  }
+  if (nondetBox) {
+    nondetBox.style.display = (algoName === 'NONDET') ? 'flex' : 'none';
   }
   if (hRow) {
     hRow.style.display = (algoName === 'GBFS' || algoName === 'ASTAR' || algoName === 'RBFS' || algoName === 'HC' || algoName === 'SA' || algoName === 'LBS') ? 'flex' : 'none';
@@ -2056,8 +2384,20 @@ function onAlgorithmChange(algoName) {
     badge.textContent = 'Simulated Annealing (T=10, α=0.995)';
   } else if (algoName === 'LBS') {
     badge.textContent = `Local Beam Search (K=${beamK})`;
+  } else if (algoName === 'NONDET') {
+    badge.textContent = `AND-OR Search (Limit=${nondetLimit})`;
   }
   initializeSearch();
+}
+
+function onNondetLimitChange(val) {
+  const parsed = parseInt(val, 10);
+  if (isNaN(parsed) || parsed < 1) return;
+  nondetLimit = Math.min(30, parsed);
+  if (currentAlgorithm === 'NONDET') {
+    document.getElementById('frontierTypeBadge').textContent = `AND-OR Search (Limit=${nondetLimit})`;
+    initializeSearch();
+  }
 }
 
 function onBeamKChange(val) {
@@ -2325,7 +2665,15 @@ function closeModal(id) {
 function copyTableData() {
   const problem = getCurrentProblem();
   let md = '';
-  if (currentAlgorithm === 'LBS') {
+  if (currentAlgorithm === 'NONDET') {
+    md = `| Step | Type | Depth | State | Action | Outcomes | Results |\n|---|---|---|---|---|---|---|\n`;
+    traceSteps.forEach((s) => {
+      const outStr = (s.outcomes && s.outcomes.length > 0)
+        ? s.outcomes.map(st => problem.formatState(st)).join('; ')
+        : '-';
+      md += `| ${s.step} | ${s.nodeType} | ${s.depth} | ${problem.formatState(s.node.state)} | ${s.action} | ${outStr} | ${s.resultType} |\n`;
+    });
+  } else if (currentAlgorithm === 'LBS') {
     md = `| Step | Beam (K=${beamK}) | Neighbors | K-NS Selected | Results |\n|---|---|---|---|---|\n`;
     traceSteps.forEach((s) => {
       const beamStr = (s.beamStates || []).map(b => `${problem.formatState(b.state)} (h=${b.h})`).join('; ');
@@ -2399,7 +2747,7 @@ function copyTableData() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, GBFS, ASTAR, RBFS, HILL_CLIMBING, SIMULATED_ANNEALING, LOCAL_BEAM_SEARCH, runSearch, countInversions, parseStateInput, parseVacuumInput };
+  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, GBFS, ASTAR, RBFS, HILL_CLIMBING, SIMULATED_ANNEALING, LOCAL_BEAM_SEARCH, NONDET_SEARCH, runSearch, countInversions, parseStateInput, parseVacuumInput };
 }
 
 if (typeof window !== 'undefined') {

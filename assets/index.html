@@ -16,7 +16,7 @@
           TRẦN GIA KIỆT 
           <span class="student-badge">MSSV: 24110103</span>
         </h1>
-        <p class="app-subtitle" id="appSubtitle">Mô phỏng BFS, DFS, UCS, DLS, IDS, GBFS, A*, RBFS, Hill Climbing & Simulated Annealing</p>
+        <p class="app-subtitle" id="appSubtitle">Mô phỏng BFS, DFS, UCS, DLS, IDS, GBFS, A*, RBFS, Hill Climbing, Simulated Annealing & Local Beam Search</p>
       </div>
 
       <div class="header-actions">
@@ -58,6 +58,7 @@
           <option value="RBFS">RBFS (Recursive Best-First Search)</option>
           <option value="HC">Hill Climbing (Leo đồi)</option>
           <option value="SA">Simulated Annealing (Tôi luyện mô phỏng)</option>
+          <option value="LBS">Local Beam Search (Tìm kiếm chùm K)</option>
         </select>
       </div>
 
@@ -65,6 +66,13 @@
         <span class="control-label">Limit:</span>
         <input type="number" id="dlsLimitInput" min="0" max="50" value="2"
                onchange="onDlsLimitChange(this.value)"
+               style="width: 58px; padding: 4px 6px; font-weight: 700; text-align: center;">
+      </div>
+
+      <div class="control-item" id="beamKBox" style="display: none; align-items: center; gap: 0.35rem;">
+        <span class="control-label">Beam K:</span>
+        <input type="number" id="beamKInput" min="1" max="10" value="2"
+               onchange="onBeamKChange(this.value)"
                style="width: 58px; padding: 4px 6px; font-weight: 700; text-align: center;">
       </div>
 
@@ -146,7 +154,7 @@
               <span class="info-val" id="nodeCostText">0</span>
             </div>
             <div class="info-row" id="nodeHeuristicRow" style="display: none;">
-              <span class="info-label">Heuristic h(n):</span>
+              <span class="info-label" id="nodeHeuristicLabel">Heuristic h(n):</span>
               <span class="info-val" id="nodeHeuristicText">0</span>
             </div>
             <div class="info-row" id="nodeFRow" style="display: none;">
@@ -249,13 +257,13 @@
   </main>
 
   <div class="modal-backdrop" id="compareModal">
-    <div class="modal-box" style="max-width: 980px;">
+    <div class="modal-box" style="max-width: 1050px;">
       <div class="modal-head">
-        <h3 style="font-size: 1rem; font-weight: 700; color: var(--primary);">So sánh 10 Thuật toán Tìm kiếm</h3>
+        <h3 style="font-size: 1rem; font-weight: 700; color: var(--primary);">So sánh 11 Thuật toán Tìm kiếm</h3>
         <button class="btn" onclick="closeModal('compareModal')" style="padding: 0.2rem 0.5rem;">✕</button>
       </div>
       <div class="modal-content">
-        <table style="width: 100%; margin-bottom: 1rem; font-size: 0.78rem;">
+        <table style="width: 100%; margin-bottom: 1rem; font-size: 0.76rem;">
           <thead>
             <tr>
               <th>Đặc điểm</th>
@@ -267,8 +275,9 @@
               <th>GBFS</th>
               <th>A*</th>
               <th>RBFS</th>
-              <th>Hill Climbing</th>
-              <th>Simulated Annealing</th>
+              <th>HC</th>
+              <th>SA</th>
+              <th>Beam (K)</th>
             </tr>
           </thead>
           <tbody>
@@ -276,27 +285,29 @@
               <td><strong>Cấu trúc</strong></td>
               <td>FIFO</td>
               <td>LIFO</td>
-              <td>Min-Heap g</td>
+              <td>Min g</td>
               <td>Limit L</td>
-              <td>Lặp L=0..</td>
-              <td>Min-Heap h</td>
-              <td>Min-Heap f</td>
+              <td>Lặp L</td>
+              <td>Min h</td>
+              <td>Min f</td>
               <td>F-limit</td>
-              <td>Chọn best h</td>
-              <td>Ngẫu nhiên + T</td>
+              <td>Best h</td>
+              <td>Random+T</td>
+              <td>Top K song song</td>
             </tr>
             <tr>
               <td><strong>Tối ưu</strong></td>
-              <td><span style="color:#059669; font-weight:bold;">Tối ưu bước</span></td>
+              <td><span style="color:#059669; font-weight:bold;">Bước</span></td>
               <td><span style="color:#dc2626; font-weight:bold;">Không</span></td>
-              <td><span style="color:#059669; font-weight:bold;">Tối ưu g</span></td>
+              <td><span style="color:#059669; font-weight:bold;">Chi phí</span></td>
               <td><span style="color:#d97706; font-weight:bold;">Không</span></td>
-              <td><span style="color:#059669; font-weight:bold;">Tối ưu bước</span></td>
+              <td><span style="color:#059669; font-weight:bold;">Bước</span></td>
               <td><span style="color:#dc2626; font-weight:bold;">Không</span></td>
-              <td><span style="color:#059669; font-weight:bold;">Tối ưu g</span></td>
-              <td><span style="color:#059669; font-weight:bold;">Tối ưu g</span></td>
+              <td><span style="color:#059669; font-weight:bold;">Chi phí</span></td>
+              <td><span style="color:#059669; font-weight:bold;">Chi phí</span></td>
               <td><span style="color:#dc2626; font-weight:bold;">Không</span></td>
               <td><span style="color:#d97706; font-weight:bold;">Xác suất</span></td>
+              <td><span style="color:#d97706; font-weight:bold;">Không</span></td>
             </tr>
             <tr>
               <td><strong>Đặc biệt</strong></td>
@@ -308,8 +319,9 @@
               <td>Chỉ h(n)</td>
               <td>g + h</td>
               <td>Ít RAM</td>
-              <td>Dễ kẹt cực trị</td>
-              <td>Thoát cực trị bằng exp(-ΔE/T)</td>
+              <td>Kẹt cực trị</td>
+              <td>Thoát bằng T</td>
+              <td>Giữ K nhánh tốt nhất</td>
             </tr>
           </tbody>
         </table>

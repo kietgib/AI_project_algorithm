@@ -20,10 +20,10 @@ AI_project_algorithm/
 │   ├── demo_astar.py                 # Thuật toán A* Search cho 8-Puzzle & Vacuum (BTTL_A)
 │   ├── demo_rbfs.py                  # Thuật toán RBFS cho 8-Puzzle & Vacuum (BTTL_RBFS)
 │   ├── demo_hillclimbing.py          # Thuật toán Hill Climbing (BTTL_Hillclimbing)
-│   └── demo_simulated_annealing.py   # Thuật toán Simulated Annealing (BTTL_Simulated_Annealing)
+│   ├── demo_simulated_annealing.py   # Thuật toán Simulated Annealing (BTTL_Simulated_Annealing)
+│   └── demo_local_beamsearch.py      # Thuật toán Local Beam Search (BTTL_Local_beamsearch)
 └── assets/
-    ├── index.html                    # Giao diện chọn combo box bài toán & 10 thuật toán
+    ├── index.html                    # Giao diện chọn combo box bài toán & 11 thuật toán
     ├── style.css                     # Toàn bộ CSS phong cách trắng sáng tối giản
-    └── app.js                        # Backend 8-Puzzle & Vacuum + 10 thuật toán tìm kiếm
+    └── app.js                        # Backend 8-Puzzle & Vacuum + 11 thuật toán tìm kiếm
 ```
-

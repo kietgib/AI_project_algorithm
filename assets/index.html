@@ -16,7 +16,7 @@
           TRẦN GIA KIỆT 
           <span class="student-badge">MSSV: 24110103</span>
         </h1>
-        <p class="app-subtitle" id="appSubtitle">Mô phỏng BFS, DFS, UCS, DLS, IDS, GBFS, A*, RBFS, Hill Climbing, Simulated Annealing, Local Beam Search, Nondeterministic & Unobservable</p>
+        <p class="app-subtitle" id="appSubtitle">Mô phỏng BFS, DFS, UCS, DLS, IDS, GBFS, A*, RBFS, Hill Climbing, Simulated Annealing, Local Beam Search, Nondeterministic, Unobservable & Partially Observable</p>
       </div>
 
       <div class="header-actions">
@@ -61,6 +61,7 @@
           <option value="LBS">Local Beam Search (Tìm kiếm chùm K)</option>
           <option value="NONDET">Nondeterministic Search (AND-OR)</option>
           <option value="UNOBS">Unobservable Search (Belief State)</option>
+          <option value="PARTIAL">Partially Observable Search (Belief State)</option>
         </select>
       </div>
 
@@ -91,6 +92,14 @@
         <input type="number" id="unobsLimitInput" min="1" max="30" value="15"
                onchange="onUnobsLimitChange(this.value)"
                title="Giới hạn độ sâu tìm kiếm tập niềm tin (Belief State)"
+               style="width: 58px; padding: 4px 6px; font-weight: 700; text-align: center;">
+      </div>
+
+      <div class="control-item" id="partialLimitBox" style="display: none; align-items: center; gap: 0.35rem;">
+        <span class="control-label">Max Depth:</span>
+        <input type="number" id="partialLimitInput" min="1" max="30" value="15"
+               onchange="onPartialLimitChange(this.value)"
+               title="Giới hạn độ sâu Partially Observable Search"
                style="width: 58px; padding: 4px 6px; font-weight: 700; text-align: center;">
       </div>
 
@@ -277,11 +286,11 @@
   <div class="modal-backdrop" id="compareModal">
     <div class="modal-box" style="max-width: 1050px;">
       <div class="modal-head">
-        <h3 style="font-size: 1rem; font-weight: 700; color: var(--primary);">So sánh 13 Thuật toán Tìm kiếm</h3>
+        <h3 style="font-size: 1rem; font-weight: 700; color: var(--primary);">So sánh 14 Thuật toán Tìm kiếm</h3>
         <button class="btn" onclick="closeModal('compareModal')" style="padding: 0.2rem 0.5rem;">✕</button>
       </div>
       <div class="modal-content">
-        <table style="width: 100%; margin-bottom: 1rem; font-size: 0.72rem;">
+        <table style="width: 100%; margin-bottom: 1rem; font-size: 0.7rem;">
           <thead>
             <tr>
               <th>Đặc điểm</th>
@@ -298,6 +307,7 @@
               <th>Beam (K)</th>
               <th>AND-OR</th>
               <th>Unobs</th>
+              <th>Partial</th>
             </tr>
           </thead>
           <tbody>
@@ -316,6 +326,7 @@
               <td>Top K</td>
               <td>OR + AND</td>
               <td>Belief DFS</td>
+              <td>Belief DFS</td>
             </tr>
             <tr>
               <td><strong>Tối ưu</strong></td>
@@ -331,6 +342,7 @@
               <td><span style="color:#d97706; font-weight:bold;">Xác suất</span></td>
               <td><span style="color:#d97706; font-weight:bold;">Không</span></td>
               <td><span style="color:#2563eb; font-weight:bold;">Kế hoạch</span></td>
+              <td><span style="color:#dc2626; font-weight:bold;">Không</span></td>
               <td><span style="color:#dc2626; font-weight:bold;">Không</span></td>
             </tr>
             <tr>
@@ -348,6 +360,7 @@
               <td>Giữ K nhánh</td>
               <td>Bất định (Limit)</td>
               <td>Không cảm biến</td>
+              <td>Cảm biến cục bộ</td>
             </tr>
           </tbody>
         </table>

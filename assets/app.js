@@ -277,6 +277,7 @@ let dlsLimit = 2;
 let beamK = 2;
 let nondetLimit = 5;
 let unobsLimit = 15;
+let partialLimit = 15;
 let foundDepthLimit = null;
 let searchStatus = 'FOUND';
 
@@ -1516,7 +1517,7 @@ function NONDET_SEARCH(startState, problem, maxDepth = nondetLimit, maxSteps = 5
   };
 }
 
-function UNOBS_SEARCH(startState, problem, maxDepth = unobsLimit, maxSteps = 5000) {
+function BELIEF_SEARCH(startState, problem, maxDepth = 15, beliefMode = 'UNOBS', maxSteps = 5000) {
   const isVac = (problem.id === 'vacuum');
   const actions = isVac ? ['SUCK', 'LEFT', 'RIGHT'] : ['UP', 'DOWN', 'LEFT', 'RIGHT'];
   const stateCode = (s) => isVac ? `${s[0]}${s[1]}${s[2]}` : problem.stateToKey(s);
@@ -1568,7 +1569,16 @@ function UNOBS_SEARCH(startState, problem, maxDepth = unobsLimit, maxSteps = 500
     : belief.every(s => problem.isGoal(s));
 
   let initList = [startState];
-  if (isVac && startState[0] === 'A' && startState[1] === 'D' && startState[2] === 'D') {
+  if (isVac && beliefMode === 'PARTIAL') {
+    const [pos, rA, rB] = startState;
+    if (pos === 'A' && rA === 'D' && rB === 'D') {
+      initList = [['A', 'D', 'D'], ['A', 'D', 'C'], ['B', 'C', 'D'], ['B', 'D', 'D']];
+    } else if (pos === 'A') {
+      initList = [['A', rA, 'C'], ['A', rA, 'D']];
+    } else {
+      initList = [['B', 'C', rB], ['B', 'D', rB]];
+    }
+  } else if (isVac && startState[0] === 'A' && startState[1] === 'D' && startState[2] === 'D') {
     initList = [];
     for (const pos of ['A', 'B']) {
       for (const a of ['C', 'D']) {
@@ -1716,6 +1726,14 @@ function UNOBS_SEARCH(startState, problem, maxDepth = unobsLimit, maxSteps = 500
   };
 }
 
+function UNOBS_SEARCH(startState, problem, maxDepth = unobsLimit, maxSteps = 5000) {
+  return BELIEF_SEARCH(startState, problem, maxDepth, 'UNOBS', maxSteps);
+}
+
+function PARTIAL_SEARCH(startState, problem, maxDepth = partialLimit, maxSteps = 5000) {
+  return BELIEF_SEARCH(startState, problem, maxDepth, 'PARTIAL', maxSteps);
+}
+
 function runSearch(algo, startState, problem, limit = dlsLimit) {
   if (algo === 'DLS') {
     return DLS(startState, problem, limit);
@@ -1746,6 +1764,9 @@ function runSearch(algo, startState, problem, limit = dlsLimit) {
   }
   if (algo === 'UNOBS') {
     return UNOBS_SEARCH(startState, problem, unobsLimit);
+  }
+  if (algo === 'PARTIAL') {
+    return PARTIAL_SEARCH(startState, problem, partialLimit);
   }
 
   const MAX_SPACE_SAFETY = 200000;
@@ -1903,9 +1924,11 @@ if (typeof window !== 'undefined') {
   window.LOCAL_BEAM_SEARCH = LOCAL_BEAM_SEARCH;
   window.NONDET_SEARCH = NONDET_SEARCH;
   window.UNOBS_SEARCH = UNOBS_SEARCH;
+  window.PARTIAL_SEARCH = PARTIAL_SEARCH;
   window.onBeamKChange = onBeamKChange;
   window.onNondetLimitChange = onNondetLimitChange;
   window.onUnobsLimitChange = onUnobsLimitChange;
+  window.onPartialLimitChange = onPartialLimitChange;
   window.runSearch = runSearch;
 }
 
@@ -1938,7 +1961,7 @@ function applyStep(index) {
   const problem = getCurrentProblem();
 
   const container = document.getElementById('visualContainer');
-  if (currentAlgorithm === 'UNOBS' && s.belief) {
+  if ((currentAlgorithm === 'UNOBS' || currentAlgorithm === 'PARTIAL') && s.belief) {
     renderBeliefVisual(s.belief, problem, container);
     document.getElementById('stateTupleText').textContent = `${s.belief.length} states: ${s.beliefLabel}`;
   } else {
@@ -2000,13 +2023,13 @@ function renderFrontierList(frontierSnapshot, totalCount, algo, problem) {
   frontierSnapshot.forEach((item, idx) => {
     const row = document.createElement('div');
     const isNext = (algo === 'BFS' && idx === 0) ||
-                   ((algo === 'DFS' || algo === 'DLS' || algo === 'IDS' || algo === 'UNOBS') && idx === frontierSnapshot.length - 1) ||
+                   ((algo === 'DFS' || algo === 'DLS' || algo === 'IDS' || algo === 'UNOBS' || algo === 'PARTIAL') && idx === frontierSnapshot.length - 1) ||
                    ((algo === 'UCS' || algo === 'GBFS' || algo === 'ASTAR' || algo === 'RBFS' || algo === 'HC' || algo === 'NONDET') && idx === 0) ||
                    (algo === 'LBS' && idx < beamK);
     row.className = `list-item ${isNext ? 'highlight-next' : ''}`;
 
     let metricTag = `g=${item.cost}`;
-    if (algo === 'NONDET' || algo === 'UNOBS') {
+    if (algo === 'NONDET' || algo === 'UNOBS' || algo === 'PARTIAL') {
       metricTag = `depth=${item.cost}`;
     } else if ((algo === 'GBFS' || algo === 'HC' || algo === 'SA' || algo === 'LBS') && item.h !== undefined) {
       metricTag = `h=${item.h}`;
@@ -2172,7 +2195,8 @@ function renderTraceTable(steps, problem) {
   const isSA = (currentAlgorithm === 'SA');
   const isLBS = (currentAlgorithm === 'LBS');
   const isNONDET = (currentAlgorithm === 'NONDET');
-  const isUNOBS = (currentAlgorithm === 'UNOBS');
+  const isUNOBS = (currentAlgorithm === 'UNOBS' || currentAlgorithm === 'PARTIAL');
+  const beliefDepthLimit = (currentAlgorithm === 'PARTIAL') ? partialLimit : unobsLimit;
   const isRecursive = isDLS || isIDS;
 
   if (thead) {
@@ -2310,7 +2334,7 @@ function renderTraceTable(steps, problem) {
       const fBrief = s.frontierCount > 0 ? `[${s.frontierCount} sets]` : '[]';
       let resHtml = '<span style="color: #2563eb; font-weight: 700;">Đang duyệt</span>';
       if (s.isGoal) resHtml = '<span style="color: #059669; font-weight: 800;">✓ GOAL FOUND!</span>';
-      else if (s.isCutoff) resHtml = `<span style="color: #d97706; font-weight: 700;">✂ Depth (${unobsLimit})</span>`;
+      else if (s.isCutoff) resHtml = `<span style="color: #d97706; font-weight: 700;">✂ Depth (${beliefDepthLimit})</span>`;
       tr.innerHTML = `
         <td><strong>${s.step}</strong></td>
         <td><strong>${s.depth}</strong></td>
@@ -2587,6 +2611,7 @@ function onAlgorithmChange(algoName) {
   const beamKBox = document.getElementById('beamKBox');
   const nondetBox = document.getElementById('nondetLimitBox');
   const unobsBox = document.getElementById('unobsLimitBox');
+  const partialBox = document.getElementById('partialLimitBox');
   const hRow = document.getElementById('nodeHeuristicRow');
   const hLabel = document.getElementById('nodeHeuristicLabel');
   const fRow = document.getElementById('nodeFRow');
@@ -2608,6 +2633,9 @@ function onAlgorithmChange(algoName) {
   if (unobsBox) {
     unobsBox.style.display = (algoName === 'UNOBS') ? 'flex' : 'none';
   }
+  if (partialBox) {
+    partialBox.style.display = (algoName === 'PARTIAL') ? 'flex' : 'none';
+  }
   if (hRow) {
     hRow.style.display = (algoName === 'GBFS' || algoName === 'ASTAR' || algoName === 'RBFS' || algoName === 'HC' || algoName === 'SA' || algoName === 'LBS') ? 'flex' : 'none';
   }
@@ -2617,7 +2645,7 @@ function onAlgorithmChange(algoName) {
   if (frontierTitle) {
     frontierTitle.textContent = (algoName === 'LBS')
       ? 'NEIGHBOR STATES (Trạng thái lân cận)'
-      : (algoName === 'UNOBS' ? 'FRONTIER STACK (Belief States)' : 'FRONTIER (Tập biên)');
+      : ((algoName === 'UNOBS' || algoName === 'PARTIAL') ? 'FRONTIER STACK (Belief States)' : 'FRONTIER (Tập biên)');
   }
   if (fRow) {
     fRow.style.display = (algoName === 'ASTAR' || algoName === 'RBFS') ? 'flex' : 'none';
@@ -2655,8 +2683,20 @@ function onAlgorithmChange(algoName) {
     badge.textContent = `AND-OR Search (Limit=${nondetLimit})`;
   } else if (algoName === 'UNOBS') {
     badge.textContent = `Unobservable DFS (Limit=${unobsLimit})`;
+  } else if (algoName === 'PARTIAL') {
+    badge.textContent = `Partially Observable DFS (Limit=${partialLimit})`;
   }
   initializeSearch();
+}
+
+function onPartialLimitChange(val) {
+  const parsed = parseInt(val, 10);
+  if (isNaN(parsed) || parsed < 1) return;
+  partialLimit = Math.min(30, parsed);
+  if (currentAlgorithm === 'PARTIAL') {
+    document.getElementById('frontierTypeBadge').textContent = `Partially Observable DFS (Limit=${partialLimit})`;
+    initializeSearch();
+  }
 }
 
 function onUnobsLimitChange(val) {
@@ -2944,7 +2984,7 @@ function closeModal(id) {
 function copyTableData() {
   const problem = getCurrentProblem();
   let md = '';
-  if (currentAlgorithm === 'UNOBS') {
+  if (currentAlgorithm === 'UNOBS' || currentAlgorithm === 'PARTIAL') {
     md = `| Step | Depth | Belief State | Generated Nodes | Frontier | Explored | Result |\n|---|---|---|---|---|---|---|\n`;
     traceSteps.forEach((s) => {
       const genStr = (s.generated && s.generated.length > 0)
@@ -3035,7 +3075,7 @@ function copyTableData() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, GBFS, ASTAR, RBFS, HILL_CLIMBING, SIMULATED_ANNEALING, LOCAL_BEAM_SEARCH, NONDET_SEARCH, UNOBS_SEARCH, runSearch, countInversions, parseStateInput, parseVacuumInput };
+  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, GBFS, ASTAR, RBFS, HILL_CLIMBING, SIMULATED_ANNEALING, LOCAL_BEAM_SEARCH, NONDET_SEARCH, UNOBS_SEARCH, PARTIAL_SEARCH, runSearch, countInversions, parseStateInput, parseVacuumInput };
 }
 
 if (typeof window !== 'undefined') {

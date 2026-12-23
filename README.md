@@ -22,9 +22,10 @@ AI_project_algorithm/
 │   ├── demo_hillclimbing.py          # Thuật toán Hill Climbing (BTTL_Hillclimbing)
 │   ├── demo_simulated_annealing.py   # Thuật toán Simulated Annealing (BTTL_Simulated_Annealing)
 │   ├── demo_local_beamsearch.py      # Thuật toán Local Beam Search (BTTL_Local_beamsearch)
-│   └── demo_nondeterministic.py      # Thuật toán Nondeterministic AND-OR Search (BTTL_nondeterministic)
+│   ├── demo_nondeterministic.py      # Thuật toán Nondeterministic AND-OR Search (BTTL_nondeterministic)
+│   └── demo_unobservable.py          # Thuật toán Unobservable Belief State Search (BTTL_Unobservable)
 └── assets/
-    ├── index.html                    # Giao diện chọn combo box bài toán & 12 thuật toán
+    ├── index.html                    # Giao diện chọn combo box bài toán & 13 thuật toán
     ├── style.css                     # Toàn bộ CSS phong cách trắng sáng tối giản
-    └── app.js                        # Backend 8-Puzzle & Vacuum + 12 thuật toán tìm kiếm
+    └── app.js                        # Backend 8-Puzzle & Vacuum + 13 thuật toán tìm kiếm
 ```

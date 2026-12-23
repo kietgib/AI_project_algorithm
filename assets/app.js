@@ -276,6 +276,7 @@ let currentState = [...PROBLEMS['8puzzle'].defaultState];
 let dlsLimit = 2;
 let beamK = 2;
 let nondetLimit = 5;
+let unobsLimit = 15;
 let foundDepthLimit = null;
 let searchStatus = 'FOUND';
 
@@ -1515,6 +1516,206 @@ function NONDET_SEARCH(startState, problem, maxDepth = nondetLimit, maxSteps = 5
   };
 }
 
+function UNOBS_SEARCH(startState, problem, maxDepth = unobsLimit, maxSteps = 5000) {
+  const isVac = (problem.id === 'vacuum');
+  const actions = isVac ? ['SUCK', 'LEFT', 'RIGHT'] : ['UP', 'DOWN', 'LEFT', 'RIGHT'];
+  const stateCode = (s) => isVac ? `${s[0]}${s[1]}${s[2]}` : problem.stateToKey(s);
+
+  const transition = (s, action) => {
+    if (isVac) {
+      let [pos, a, b] = s;
+      if (action === 'SUCK') {
+        if (pos === 'A') a = 'C';
+        else b = 'C';
+      } else if (action === 'LEFT') {
+        pos = 'A';
+      } else if (action === 'RIGHT') {
+        pos = 'B';
+      }
+      return [pos, a, b];
+    }
+    const zero = s.indexOf(0);
+    const r = Math.floor(zero / 3);
+    const c = zero % 3;
+    let nr = r;
+    let nc = c;
+    if (action === 'UP' && r > 0) nr--;
+    else if (action === 'DOWN' && r < 2) nr++;
+    else if (action === 'LEFT' && c > 0) nc--;
+    else if (action === 'RIGHT' && c < 2) nc++;
+    if (nr === r && nc === c) return [...s];
+    const next = [...s];
+    const newIdx = nr * 3 + nc;
+    next[zero] = next[newIdx];
+    next[newIdx] = 0;
+    return next;
+  };
+
+  const normalizeBelief = (arr) => {
+    const map = new Map();
+    for (const s of arr) {
+      map.set(stateCode(s), [...s]);
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(e => e[1]);
+  };
+
+  const beliefKey = (belief) => belief.map(stateCode).join('|');
+  const formatBelief = (belief) => `[${belief.map(s => isVac ? stateCode(s) : problem.formatState(s)).join(', ')}]`;
+  const isGoalBelief = (belief) => isVac
+    ? belief.every(s => s[1] === 'C' && s[2] === 'C')
+    : belief.every(s => problem.isGoal(s));
+
+  let initList = [startState];
+  if (isVac && startState[0] === 'A' && startState[1] === 'D' && startState[2] === 'D') {
+    initList = [];
+    for (const pos of ['A', 'B']) {
+      for (const a of ['C', 'D']) {
+        for (const b of ['C', 'D']) {
+          initList.push([pos, a, b]);
+        }
+      }
+    }
+  }
+  const initBelief = normalizeBelief(initList);
+  const rootNode = new SearchNode([...initBelief[0]], null, 0, 'START', 0);
+  rootNode.belief = initBelief;
+  rootNode.beliefLabel = formatBelief(initBelief);
+
+  const frontier = [{ belief: initBelief, key: beliefKey(initBelief), node: rootNode, depth: 0 }];
+  const explored = new Set();
+  const steps = [];
+  let stepCounter = 1;
+  let finalNode = null;
+  let depthLimitHit = false;
+  let stepCapHit = false;
+  const depthCap = Math.max(1, maxDepth || 15);
+
+  while (frontier.length > 0) {
+    if (steps.length >= maxSteps) {
+      stepCapHit = true;
+      break;
+    }
+
+    const curr = frontier.pop();
+    if (explored.has(curr.key)) continue;
+
+    if (isGoalBelief(curr.belief)) {
+      finalNode = curr.node;
+      const snap = frontier.slice(-30).map(item => ({
+        state: [...item.belief[0]],
+        beliefLabel: formatBelief(item.belief),
+        action: item.node.action,
+        cost: item.depth
+      }));
+      steps.push({
+        step: stepCounter++,
+        node: curr.node,
+        parentState: curr.node.parent ? curr.node.parent.state : null,
+        action: curr.node.action,
+        cost: curr.depth,
+        depth: curr.depth,
+        belief: curr.belief,
+        beliefLabel: formatBelief(curr.belief),
+        generated: [],
+        frontierSnapshot: snap,
+        frontierCount: frontier.length,
+        exploredCount: explored.size,
+        isGoal: true,
+        isCutoff: false,
+        resultType: 'SUCCESS'
+      });
+      break;
+    }
+
+    explored.add(curr.key);
+    const generated = [];
+
+    for (const action of actions) {
+      const nextBelief = normalizeBelief(curr.belief.map(s => transition(s, action)));
+      const childKey = beliefKey(nextBelief);
+      generated.push({
+        action,
+        belief: nextBelief,
+        beliefLabel: formatBelief(nextBelief),
+        key: childKey
+      });
+    }
+
+    let cutoffHere = false;
+    for (const g of generated) {
+      if (explored.has(g.key)) continue;
+      if (frontier.some(f => f.key === g.key)) continue;
+      if (curr.depth < depthCap) {
+        const childNode = new SearchNode([...g.belief[0]], curr.node, curr.depth + 1, g.action, curr.depth + 1);
+        childNode.belief = g.belief;
+        childNode.beliefLabel = g.beliefLabel;
+        frontier.push({ belief: g.belief, key: g.key, node: childNode, depth: curr.depth + 1 });
+      } else {
+        depthLimitHit = true;
+        cutoffHere = true;
+      }
+    }
+
+    const snap = frontier.slice(-30).map(item => ({
+      state: [...item.belief[0]],
+      beliefLabel: formatBelief(item.belief),
+      action: item.node.action,
+      cost: item.depth
+    }));
+
+    steps.push({
+      step: stepCounter++,
+      node: curr.node,
+      parentState: curr.node.parent ? curr.node.parent.state : null,
+      action: curr.node.action,
+      cost: curr.depth,
+      depth: curr.depth,
+      belief: curr.belief,
+      beliefLabel: formatBelief(curr.belief),
+      generated,
+      frontierSnapshot: snap,
+      frontierCount: frontier.length,
+      exploredCount: explored.size,
+      isGoal: false,
+      isCutoff: cutoffHere,
+      resultType: cutoffHere ? 'CUTOFF' : 'EXPAND'
+    });
+  }
+
+  let solPath = null;
+  if (finalNode) {
+    solPath = [];
+    let c = finalNode;
+    while (c) {
+      solPath.push({
+        state: [...c.state],
+        beliefLabel: c.beliefLabel,
+        action: c.action,
+        cost: c.pathCost,
+        depth: c.depth,
+        parentState: c.parent ? [...c.parent.state] : null
+      });
+      c = c.parent;
+    }
+    solPath.reverse();
+  }
+
+  let status = 'FAILURE';
+  if (finalNode) status = 'FOUND';
+  else if (stepCapHit) status = 'MAX_STEPS';
+  else if (depthLimitHit) status = 'CUTOFF';
+
+  return {
+    steps,
+    solutionPath: solPath,
+    finalNode,
+    totalExplored: explored.size,
+    status
+  };
+}
+
 function runSearch(algo, startState, problem, limit = dlsLimit) {
   if (algo === 'DLS') {
     return DLS(startState, problem, limit);
@@ -1542,6 +1743,9 @@ function runSearch(algo, startState, problem, limit = dlsLimit) {
   }
   if (algo === 'NONDET') {
     return NONDET_SEARCH(startState, problem, nondetLimit);
+  }
+  if (algo === 'UNOBS') {
+    return UNOBS_SEARCH(startState, problem, unobsLimit);
   }
 
   const MAX_SPACE_SAFETY = 200000;
@@ -1698,9 +1902,33 @@ if (typeof window !== 'undefined') {
   window.SIMULATED_ANNEALING = SIMULATED_ANNEALING;
   window.LOCAL_BEAM_SEARCH = LOCAL_BEAM_SEARCH;
   window.NONDET_SEARCH = NONDET_SEARCH;
+  window.UNOBS_SEARCH = UNOBS_SEARCH;
   window.onBeamKChange = onBeamKChange;
   window.onNondetLimitChange = onNondetLimitChange;
+  window.onUnobsLimitChange = onUnobsLimitChange;
   window.runSearch = runSearch;
+}
+
+function renderBeliefVisual(belief, problem, container) {
+  if (problem.id !== 'vacuum') {
+    problem.renderVisual(belief[0], container, null, null);
+    return;
+  }
+  container.innerHTML = '';
+  const grid = document.createElement('div');
+  grid.style.cssText = 'display:grid; grid-template-columns:repeat(auto-fit,minmax(88px,1fr)); gap:6px; width:100%;';
+  belief.forEach((st) => {
+    const [pos, a, b] = st;
+    const isGoalState = (a === 'C' && b === 'C');
+    const card = document.createElement('div');
+    card.style.cssText = `padding:6px 8px; border-radius:6px; border:1px solid ${isGoalState ? '#10b981' : '#cbd5e1'}; background:${isGoalState ? '#ecfdf5' : '#f8fafc'}; font-family:monospace; font-size:0.78rem; text-align:center;`;
+    card.innerHTML = `
+      <div style="font-weight:700; color:${isGoalState ? '#059669' : '#1e293b'};">${pos}${a}${b}</div>
+      <div style="font-size:0.68rem; color:#64748b;">A:${a}${pos === 'A' ? '🤖' : ''} B:${b}${pos === 'B' ? '🤖' : ''}</div>
+    `;
+    grid.appendChild(card);
+  });
+  container.appendChild(grid);
 }
 
 function applyStep(index) {
@@ -1710,9 +1938,13 @@ function applyStep(index) {
   const problem = getCurrentProblem();
 
   const container = document.getElementById('visualContainer');
-  problem.renderVisual(s.node.state, container, s.action, s.parentState);
-
-  document.getElementById('stateTupleText').textContent = problem.formatState(s.node.state);
+  if (currentAlgorithm === 'UNOBS' && s.belief) {
+    renderBeliefVisual(s.belief, problem, container);
+    document.getElementById('stateTupleText').textContent = `${s.belief.length} states: ${s.beliefLabel}`;
+  } else {
+    problem.renderVisual(s.node.state, container, s.action, s.parentState);
+    document.getElementById('stateTupleText').textContent = problem.formatState(s.node.state);
+  }
   document.getElementById('nodeCostText').textContent = s.cost;
   document.getElementById('nodeDepthText').textContent = (s.depth !== undefined) ? s.depth : s.cost;
   document.getElementById('nodeActionText').textContent = s.action;
@@ -1768,13 +2000,13 @@ function renderFrontierList(frontierSnapshot, totalCount, algo, problem) {
   frontierSnapshot.forEach((item, idx) => {
     const row = document.createElement('div');
     const isNext = (algo === 'BFS' && idx === 0) ||
-                   ((algo === 'DFS' || algo === 'DLS' || algo === 'IDS') && idx === frontierSnapshot.length - 1) ||
+                   ((algo === 'DFS' || algo === 'DLS' || algo === 'IDS' || algo === 'UNOBS') && idx === frontierSnapshot.length - 1) ||
                    ((algo === 'UCS' || algo === 'GBFS' || algo === 'ASTAR' || algo === 'RBFS' || algo === 'HC' || algo === 'NONDET') && idx === 0) ||
                    (algo === 'LBS' && idx < beamK);
     row.className = `list-item ${isNext ? 'highlight-next' : ''}`;
 
     let metricTag = `g=${item.cost}`;
-    if (algo === 'NONDET') {
+    if (algo === 'NONDET' || algo === 'UNOBS') {
       metricTag = `depth=${item.cost}`;
     } else if ((algo === 'GBFS' || algo === 'HC' || algo === 'SA' || algo === 'LBS') && item.h !== undefined) {
       metricTag = `h=${item.h}`;
@@ -1782,11 +2014,12 @@ function renderFrontierList(frontierSnapshot, totalCount, algo, problem) {
       metricTag = `f=${item.f}, g=${item.cost}, h=${item.h}`;
     }
 
+    const displayLabel = item.beliefLabel || problem.formatState(item.state);
     const nextBadgeText = (algo === 'LBS') ? 'K-NS' : ((algo === 'NONDET') ? 'Outcome' : 'Kế tiếp');
     row.innerHTML = `
       <div>
         <span class="list-idx">#${idx + 1}</span>
-        <span class="list-state">${problem.formatState(item.state)}</span>
+        <span class="list-state">${displayLabel}</span>
       </div>
       <div style="display: flex; align-items: center; gap: 0.35rem;">
         <span class="list-action-tag">${item.action} (${metricTag})</span>
@@ -1898,7 +2131,7 @@ function renderEndpoint(solPath, isGoalCurrent, currentStep, problem) {
     item.innerHTML = `
       <div>
         <span class="path-step-num">Step ${idx + 1}:</span>
-        <span style="font-family: monospace;">${problem.formatState(p.state)}</span>
+        <span style="font-family: monospace;">${p.beliefLabel || problem.formatState(p.state)}</span>
       </div>
       <div style="display: flex; gap: 0.35rem; align-items: center;">
         <span style="font-size: 0.72rem; color: var(--text-muted);">Cost: <strong>${p.cost}</strong></span>
@@ -1939,10 +2172,21 @@ function renderTraceTable(steps, problem) {
   const isSA = (currentAlgorithm === 'SA');
   const isLBS = (currentAlgorithm === 'LBS');
   const isNONDET = (currentAlgorithm === 'NONDET');
+  const isUNOBS = (currentAlgorithm === 'UNOBS');
   const isRecursive = isDLS || isIDS;
 
   if (thead) {
-    if (isNONDET) {
+    if (isUNOBS) {
+      thead.innerHTML = `<tr>
+          <th style="width: 55px;">Step</th>
+          <th style="width: 60px;">Depth</th>
+          <th>Node (Belief State)</th>
+          <th>Generated Nodes</th>
+          <th style="width: 95px;">Frontier</th>
+          <th style="width: 85px;">Explored</th>
+          <th style="width: 130px;">Kết quả</th>
+        </tr>`;
+    } else if (isNONDET) {
       thead.innerHTML = `<tr>
           <th style="width: 55px;">Step</th>
           <th style="width: 95px;">Node Type</th>
@@ -2059,7 +2303,24 @@ function renderTraceTable(steps, problem) {
     tr.id = `trace-step-${idx}`;
     if (s.isGoal) tr.classList.add('goal-row');
 
-    if (isNONDET) {
+    if (isUNOBS) {
+      const genHtml = (s.generated && s.generated.length > 0)
+        ? s.generated.map(g => `<div><span class="list-action-tag">${g.action}</span> <span style="font-family:monospace;">${g.beliefLabel}</span></div>`).join('')
+        : '<span style="color: #94a3b8;">—</span>';
+      const fBrief = s.frontierCount > 0 ? `[${s.frontierCount} sets]` : '[]';
+      let resHtml = '<span style="color: #2563eb; font-weight: 700;">Đang duyệt</span>';
+      if (s.isGoal) resHtml = '<span style="color: #059669; font-weight: 800;">✓ GOAL FOUND!</span>';
+      else if (s.isCutoff) resHtml = `<span style="color: #d97706; font-weight: 700;">✂ Depth (${unobsLimit})</span>`;
+      tr.innerHTML = `
+        <td><strong>${s.step}</strong></td>
+        <td><strong>${s.depth}</strong></td>
+        <td style="text-align:left; font-family:monospace; font-size:0.78rem; color:var(--primary); font-weight:600;">${s.beliefLabel}</td>
+        <td style="text-align:left; font-size:0.76rem;">${genHtml}</td>
+        <td>${fBrief}</td>
+        <td>${s.exploredCount} sets</td>
+        <td>${resHtml}</td>
+      `;
+    } else if (isNONDET) {
       const typeBadge = s.nodeType === 'AND'
         ? '<span style="background:#f3e8ff; color:#7c3aed; padding:2px 6px; border-radius:4px; font-weight:700; font-size:0.75rem;">AND-SEARCH</span>'
         : '<span style="background:#eff6ff; color:#2563eb; padding:2px 6px; border-radius:4px; font-weight:700; font-size:0.75rem;">OR-SEARCH</span>';
@@ -2270,7 +2531,7 @@ function renderTraceTable(steps, problem) {
     }
     const omitTr = document.createElement('tr');
     omitTr.className = 'table-omitted-row';
-    const omitCols = (isRBFS || isSA) ? 9 : (isNONDET ? 7 : (isLBS ? 5 : (isDLS ? 6 : 7)));
+    const omitCols = (isRBFS || isSA) ? 9 : ((isNONDET || isUNOBS) ? 7 : (isLBS ? 5 : (isDLS ? 6 : 7)));
     omitTr.innerHTML = `
       <td colspan="${omitCols}" style="text-align: center; color: #64748b; font-style: italic; background: #f8fafc; padding: 10px; font-size: 0.8rem;">
         ... Đã ẩn ${steps.length - headCount - tailCount} bước trung gian để giao diện chạy siêu mượt (Tổng số bước: ${steps.length} steps) ...
@@ -2325,6 +2586,7 @@ function onAlgorithmChange(algoName) {
   const saBox = document.getElementById('saControlBox');
   const beamKBox = document.getElementById('beamKBox');
   const nondetBox = document.getElementById('nondetLimitBox');
+  const unobsBox = document.getElementById('unobsLimitBox');
   const hRow = document.getElementById('nodeHeuristicRow');
   const hLabel = document.getElementById('nodeHeuristicLabel');
   const fRow = document.getElementById('nodeFRow');
@@ -2343,6 +2605,9 @@ function onAlgorithmChange(algoName) {
   if (nondetBox) {
     nondetBox.style.display = (algoName === 'NONDET') ? 'flex' : 'none';
   }
+  if (unobsBox) {
+    unobsBox.style.display = (algoName === 'UNOBS') ? 'flex' : 'none';
+  }
   if (hRow) {
     hRow.style.display = (algoName === 'GBFS' || algoName === 'ASTAR' || algoName === 'RBFS' || algoName === 'HC' || algoName === 'SA' || algoName === 'LBS') ? 'flex' : 'none';
   }
@@ -2350,7 +2615,9 @@ function onAlgorithmChange(algoName) {
     hLabel.textContent = (algoName === 'LBS') ? 'Score h(n):' : 'Heuristic h(n):';
   }
   if (frontierTitle) {
-    frontierTitle.textContent = (algoName === 'LBS') ? 'NEIGHBOR STATES (Trạng thái lân cận)' : 'FRONTIER (Tập biên)';
+    frontierTitle.textContent = (algoName === 'LBS')
+      ? 'NEIGHBOR STATES (Trạng thái lân cận)'
+      : (algoName === 'UNOBS' ? 'FRONTIER STACK (Belief States)' : 'FRONTIER (Tập biên)');
   }
   if (fRow) {
     fRow.style.display = (algoName === 'ASTAR' || algoName === 'RBFS') ? 'flex' : 'none';
@@ -2386,8 +2653,20 @@ function onAlgorithmChange(algoName) {
     badge.textContent = `Local Beam Search (K=${beamK})`;
   } else if (algoName === 'NONDET') {
     badge.textContent = `AND-OR Search (Limit=${nondetLimit})`;
+  } else if (algoName === 'UNOBS') {
+    badge.textContent = `Unobservable DFS (Limit=${unobsLimit})`;
   }
   initializeSearch();
+}
+
+function onUnobsLimitChange(val) {
+  const parsed = parseInt(val, 10);
+  if (isNaN(parsed) || parsed < 1) return;
+  unobsLimit = Math.min(30, parsed);
+  if (currentAlgorithm === 'UNOBS') {
+    document.getElementById('frontierTypeBadge').textContent = `Unobservable DFS (Limit=${unobsLimit})`;
+    initializeSearch();
+  }
 }
 
 function onNondetLimitChange(val) {
@@ -2665,7 +2944,16 @@ function closeModal(id) {
 function copyTableData() {
   const problem = getCurrentProblem();
   let md = '';
-  if (currentAlgorithm === 'NONDET') {
+  if (currentAlgorithm === 'UNOBS') {
+    md = `| Step | Depth | Belief State | Generated Nodes | Frontier | Explored | Result |\n|---|---|---|---|---|---|---|\n`;
+    traceSteps.forEach((s) => {
+      const genStr = (s.generated && s.generated.length > 0)
+        ? s.generated.map(g => `${g.action}: ${g.beliefLabel}`).join('; ')
+        : '-';
+      const resStr = s.isGoal ? 'GOAL FOUND' : (s.isCutoff ? 'Depth Limit' : 'Expanding');
+      md += `| ${s.step} | ${s.depth} | ${s.beliefLabel} | ${genStr} | ${s.frontierCount} | ${s.exploredCount} | ${resStr} |\n`;
+    });
+  } else if (currentAlgorithm === 'NONDET') {
     md = `| Step | Type | Depth | State | Action | Outcomes | Results |\n|---|---|---|---|---|---|---|\n`;
     traceSteps.forEach((s) => {
       const outStr = (s.outcomes && s.outcomes.length > 0)
@@ -2747,7 +3035,7 @@ function copyTableData() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, GBFS, ASTAR, RBFS, HILL_CLIMBING, SIMULATED_ANNEALING, LOCAL_BEAM_SEARCH, NONDET_SEARCH, runSearch, countInversions, parseStateInput, parseVacuumInput };
+  module.exports = { SearchNode, MinHeap, PROBLEMS, DLS, IDS, GBFS, ASTAR, RBFS, HILL_CLIMBING, SIMULATED_ANNEALING, LOCAL_BEAM_SEARCH, NONDET_SEARCH, UNOBS_SEARCH, runSearch, countInversions, parseStateInput, parseVacuumInput };
 }
 
 if (typeof window !== 'undefined') {
